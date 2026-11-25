@@ -1,0 +1,4 @@
+{
+  "tools": ["obter_informacoes_sistema", "abrir_aplicativo", "abrir_pasta", "abrir_site", "executar_comando"],
+  "permissions": {}
+}

@@ -1,0 +1,6 @@
+[project]
+name = "assistente-ia"
+version = "0.1.0"
+description = "Motor local de agentes para a API nativa do Ollama"
+requires-python = ">=3.11"
+dependencies = []

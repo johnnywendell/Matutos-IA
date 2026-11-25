@@ -1,0 +1,84 @@
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from core.exceptions import ToolError
+from core.permissions import Permissions
+from core.tool_registry import ToolRegistry
+from tools.desktop import desktop_tools, launch, validate_url
+from tools.terminal import prepare_command, run_command, terminal_tool
+
+
+class ToolsTest(unittest.TestCase):
+    def test_urls(self):
+        for url in ("https://example.org/a?b=c", "http://localhost:8080", "https://[::1]/"):
+            self.assertEqual(validate_url(url), url)
+        for url in ("file:///tmp", "https:///x", "http://x:bad", "https://user:secret@example.org", "https://ex ample.org",
+                    "https://-a.org", "https://example.org/%zz", "http://[::1", "https://example.org/\x1b"):
+            with self.subTest(url=url), self.assertRaises(ToolError):
+                validate_url(url)
+
+    @patch("tools.desktop.launch")
+    def test_denies_unknown_app_and_args(self, launch_mock):
+        registry = ToolRegistry()
+        registry.register(desktop_tools({"dolphin": "dolphin"})[0])
+        for args in ({"app": "bash"}, {"app": "dolphin", "args": ["-x"]}):
+            with self.assertRaises(ToolError):
+                registry.execute("abrir_aplicativo", args, {"abrir_aplicativo"}, Permissions({}, Mock()))
+        launch_mock.assert_not_called()
+
+    @patch("tools.desktop.launch", return_value={"ok": True})
+    def test_dolphin_defaults_to_home_and_other_apps_reject_paths(self, launch_mock):
+        registry = ToolRegistry()
+        registry.register(desktop_tools({"dolphin": "dolphin", "kate": "kate"})[0])
+        permissions = Permissions({}, Mock())
+        allowed = {"abrir_aplicativo"}
+        registry.execute("abrir_aplicativo", {"app": "dolphin"}, allowed, permissions)
+        launch_mock.assert_called_once_with("dolphin", str(Path.home().resolve()))
+        with self.assertRaisesRegex(ToolError, "Apenas o Dolphin"):
+            registry.execute("abrir_aplicativo", {"app": "kate", "path": "~"}, allowed, permissions)
+        launch_mock.assert_called_once()
+
+    @patch("tools.desktop.Thread")
+    @patch("tools.desktop.subprocess.Popen")
+    @patch("tools.desktop.executable", return_value="/usr/bin/dolphin")
+    def test_launch_returns_while_application_runs(self, _executable, popen, thread):
+        popen.return_value.wait.side_effect = subprocess.TimeoutExpired("dolphin", 0.25)
+        self.assertTrue(launch("dolphin")["ok"])
+        popen.return_value.wait.assert_called_once_with(timeout=0.25)
+        thread.return_value.start.assert_called_once()
+
+    def test_command_rejects_unapproved_options(self):
+        for argv in (["sudo", "uname"], ["uname", "-a; rm"], ["cat", "/etc/shadow"], ["sh", "-c", "uname"]):
+            with self.subTest(argv=argv), self.assertRaises(ToolError):
+                prepare_command({"argv": argv, "cwd": "~"})
+
+    @patch("tools.terminal.executable", return_value="/usr/bin/uname")
+    @patch("tools.terminal.run_command")
+    def test_confirmation_uses_exact_command_and_cwd(self, run, _executable):
+        run.return_value = {"ok": True}
+        registry = ToolRegistry()
+        registry.register(terminal_tool(3, 512))
+        confirm = Mock(return_value=False)
+        args = {"argv": ["uname", "-a"], "cwd": "~"}
+        expected = {"argv": ["/usr/bin/uname", "-a"], "cwd": str(Path.home().resolve())}
+        permissions = Permissions({}, confirm)
+        with self.assertRaisesRegex(ToolError, "recusada"):
+            registry.execute("executar_comando", args, {"executar_comando"}, permissions)
+        confirm.assert_called_once_with("executar_comando", expected)
+        run.assert_not_called()
+        confirm.return_value = True
+        registry.execute("executar_comando", args, {"executar_comando"}, permissions)
+        run.assert_called_once_with(**expected, timeout=3, output_limit=512)
+
+    def test_timeout_and_output_limits(self):
+        timed = run_command([sys.executable, "-c", "import time; time.sleep(10)"], "/", 0.1, 100)
+        self.assertTrue(timed["timeout"])
+        self.assertFalse(timed["ok"])
+        result = run_command([sys.executable, "-c", "import sys; print('x'*10000); print('err', file=sys.stderr); sys.exit(3)"], "/", 2, 10)
+        self.assertEqual(result["returncode"], 3)
+        self.assertEqual(result["stderr"], "err\n")
+        self.assertEqual(len(result["stdout"]), 10)
+        self.assertTrue(result["truncated"])

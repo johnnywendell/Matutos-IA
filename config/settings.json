@@ -1,0 +1,16 @@
+{
+  "ollama_url": "http://127.0.0.1:11434",
+  "request_timeout": 180,
+  "command_timeout": 10,
+  "command_output_bytes": 2048,
+  "max_tool_iterations": 10,
+  "max_context_bytes": 32768,
+  "diagnostic": false,
+  "applications": {
+    "dolphin": "dolphin",
+    "konsole": "konsole",
+    "kate": "kate",
+    "calculadora": "kcalc",
+    "navegador": "xdg-open"
+  }
+}
