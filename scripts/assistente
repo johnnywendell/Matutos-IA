@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+launcher=$(readlink -f -- "$0")
+project=$(CDPATH='' cd -- "$(dirname -- "$launcher")/.." && pwd)
+exec "$project/venv/bin/python" "$project/main.py" "$@"

@@ -1,7 +1,23 @@
 {
   "default": "9b",
   "models": {
-    "9b": {"name": "qwen3.5:9b", "temperature": 0.2, "num_ctx": 8192, "num_predict": 4096, "keep_alive": "2m", "think": false},
-    "14b": {"name": "qwen3:14b", "temperature": 0.2, "num_ctx": 8192, "num_predict": 4096, "keep_alive": "2m", "think": false}
+    "9b": {
+      "name": "qwen3.5:9b",
+      "temperature": 0.2,
+      "num_ctx": 32768,
+      "num_predict": 4096,
+      "keep_alive": "2m",
+      "think": false,
+      "context_budget": 8192
+    },
+    "14b": {
+      "name": "qwen3:14b",
+      "temperature": 0.2,
+      "num_ctx": 16384,
+      "num_predict": 4096,
+      "keep_alive": "2m",
+      "think": false,
+      "context_budget": 8192
+    }
   }
 }

@@ -1,0 +1,87 @@
+import ipaddress
+import re
+import socket
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
+
+from core.exceptions import ToolError
+
+SENSITIVE = re.compile(r"token|secret|password|senha|cookie|session|credential|signature|(?:^|_)key$|^auth|^code$", re.I)
+
+
+def url_parts(url):
+    if not isinstance(url, str) or len(url) > 2048 or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url:
+        raise ToolError("URL da internet inválida.")
+    try:
+        p = urlsplit(url)
+        if p.scheme not in {"http", "https"} or not p.hostname or p.username is not None or p.port == 0 or p.netloc.endswith(":"):
+            raise ValueError
+        host = p.hostname.rstrip(".").encode("idna").decode().lower()
+        if "%" in host:
+            raise ValueError
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*", host):
+                raise
+        if re.search(r"%(?![0-9a-fA-F]{2})", url):
+            raise ValueError
+        if any(SENSITIVE.search(key) for key, _ in parse_qsl(p.query, max_num_fields=50)):
+            raise ToolError("URL com parâmetro potencialmente confidencial.")
+        if p.fragment and ("=" in p.fragment or "?" in p.fragment):
+            raise ToolError("Fragmento potencialmente confidencial.")
+        return p, host, p.port or (443 if p.scheme == "https" else 80)
+    except (ValueError, UnicodeError) as exc:
+        raise ToolError("URL da internet inválida.") from exc
+
+
+def canonical(url, *, fragments=False):
+    p, host, port = url_parts(url)
+    authority = f"[{host}]" if ":" in host else host
+    if port != (443 if p.scheme == "https" else 80):
+        authority += f":{port}"
+    return urlunsplit((p.scheme, authority, p.path or "/", p.query, p.fragment if fragments else ""))
+
+
+class NetworkPolicy:
+    def __init__(self, local_origins=()):
+        self.local = set()
+        for origin in local_origins:
+            p, host, port = url_parts(origin)
+            if p.path not in ("", "/") or p.query or p.fragment:
+                raise ValueError("A lista local aceita apenas origens.")
+            if port == 11434:
+                raise ValueError("A porta padrão do Ollama não é permitida na lista de testes web.")
+            self.local.add((p.scheme, host, port))
+
+    def target(self, url):
+        p, host, port = url_parts(url)
+        allowed = (p.scheme, host, port) in self.local
+        if not allowed and ("." not in host and ":" not in host or host.endswith((".localhost", ".local", ".internal"))):
+            raise ToolError("Destino de rede interno bloqueado.")
+        if not allowed and port != (443 if p.scheme == "https" else 80):
+            raise ToolError("Porta pública fora da política.")
+        try:
+            addresses = tuple(dict.fromkeys(row[4][0] for row in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
+        except OSError as exc:
+            raise ToolError("Não foi possível resolver o domínio.") from exc
+        if not addresses or (not allowed and any(not self._public(address) for address in addresses)):
+            raise ToolError("Destino de rede interno ou reservado bloqueado.")
+        return p, host, port, addresses
+
+    @staticmethod
+    def _public(address):
+        ip = ipaddress.ip_address(address)
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped:
+                return NetworkPolicy._public(str(ip.ipv4_mapped))
+            if not ip in ipaddress.ip_network("2000::/3") or ip.sixtofour or ip.teredo:
+                return False
+        return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def public_record(url):
+    """A referência persistida exclui query e fragmento."""
+    p = urlsplit(canonical(url))
+    if len(p.path) > 400 or any(len(segment) > 96 for segment in p.path.split("/")):
+        return urlunsplit((p.scheme, p.netloc, "/", "", ""))
+    return urlunsplit((p.scheme, p.netloc, p.path, "", ""))

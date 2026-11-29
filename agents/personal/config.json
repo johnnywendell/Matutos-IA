@@ -1,4 +1,31 @@
 {
-  "tools": ["obter_informacoes_sistema", "abrir_aplicativo", "abrir_pasta", "abrir_site", "executar_comando"],
-  "permissions": {}
+  "tools": [
+    "obter_informacoes_sistema",
+    "abrir_aplicativo",
+    "abrir_pasta",
+    "abrir_site",
+    "executar_comando"
+  ],
+  "permissions": {},
+  "persistent_tools": [
+    "salvar_memoria",
+    "consultar_memorias",
+    "atualizar_memoria",
+    "excluir_memoria",
+    "pesquisar_historico"
+  ],
+  "web_tools": [
+    "capacidades_web",
+    "pesquisar_web",
+    "pesquisar_aprofundado",
+    "ler_pagina",
+    "consultar_fontes",
+    "navegador",
+    "interagir_pagina",
+    "pesquisar_no_site",
+    "baixar_arquivo",
+    "ler_pdf",
+    "analisar_pagina_visual",
+    "exportar_relatorio_pesquisa"
+  ]
 }

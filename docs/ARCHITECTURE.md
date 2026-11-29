@@ -10,6 +10,28 @@
 4. A execução sequencial retorna dados ou falhas à API, inclusive quando chamadas vêm no mesmo lote.
 5. O agente encerra com a resposta final ou apresenta uma falha local ao atingir um limite. Chamadas idênticas no mesmo turno recebem uma rejeição. Há um limite adicional de oito chamadas por rodada.
 
-`Context` preserva o prompt de sistema e turnos completos em memória. O orçamento usa o tamanho serializado em bytes como aproximação conservadora dos tokens e reserva a geração e margem para o template. O turno corrente tem prioridade. O histórico mais antigo sai em blocos completos quando necessário. Uma entrada grande demais falha antes da primeira chamada. Um resultado que excede o orçamento vira um resumo e continua visível na CLI. O raciocínio associado a chamadas pode ser reenviado no mesmo turno e é descartado do histórico depois dele.
+`Context` compõe a janela enviada ao modelo a partir das instruções, schemas, memórias, resumo e turnos recentes completos. O histórico integral permanece no banco. Os limites reservam espaço de geração e usam bytes por token como estimativa, com margem e ajuste conservador pela telemetria do Ollama. Memórias e resumo entram como dados JSON no conteúdo do usuário. O turno atual tem prioridade e falha com mensagem quando a entrada essencial excede o limite. Resultados extensos podem receber no contexto um marcador de redução, enquanto a sessão guarda o resultado integral sujeito à filtragem de segredos.
+
+`SessionManager` coordena a sessão ativa e o `TurnJournal`. Os repositórios em `storage/` executam SQL parametrizado por agente e usam transações para lotes e resultados. A infraestrutura abre conexões de curta duração, habilita chaves estrangeiras, WAL e espera de 5 segundos. O schema usa versão incremental e associa mensagens, execuções e métricas ao turno por chaves estrangeiras. O registro preserva a ordem e os campos de protocolo sem raciocínio interno. O lock cooperativo por banco serializa turnos, retomadas e alterações do ciclo de vida da sessão entre instâncias do Harness.
+
+`Summarizer` usa uma requisição separada, sem ferramentas, para resumir turnos antigos completos. Resumos têm versão e intervalo por ID de turno. Os IDs representam o intervalo das mensagens, cujas ordens continuam disponíveis. A sumarização mantém dois turnos recentes, reaproveita o resumo anterior e usa um intervalo de novas conversas após falhas. Requisições, inclusive as de resumo, registram métricas disponibilizadas pela API e tempos medidos pelo Harness.
+
+`MemoryManager` e seu repositório tratam a memória como informação selecionada separadamente da sessão. A busca usa funções textuais parametrizadas com casefold Unicode, por portabilidade e para preservar busca por trechos. FTS5 é uma opção futura se o volume tornar a varredura custosa. A recuperação automática limita termos, resultados e bytes. Ordena por correspondência dos termos, importância e atualização. A origem aponta para a sessão e a mensagem de autorização quando disponíveis.
 
 `ToolRegistry` mantém a lista segura de funções Python e valida argumentos. `Permissions` combina política padrão, risco e restrições do perfil. `tools/` implementa as funções do sistema, desktop e terminal. `core/logger.py` grava eventos com rotação em `logs/runtime.log`. No modo de diagnóstico, as rodadas, contagens e tipos de erros ficam disponíveis sem gravar conteúdo.
+
+## Internet
+
+`WebService` coordena o orçamento do turno, pesquisa, fontes, leitor, navegador, downloads, visão e exportação. Os adaptadores de pesquisa e a rede HTTP são independentes. O navegador usa a mesma política de rede para solicitações interceptadas. O `ElementRegistry` mantém referências temporárias a elementos inspecionados e verifica novamente antes de executar.
+
+`WebSelection` acrescenta as capacidades autorizadas ao perfil conforme o turno. O Agent Loop preserva o registro de chamadas e mantém as ferramentas locais ao selecionar capacidades web. A migração 2 armazena referências públicas, downloads e métricas operacionais por sessão com as mesmas chaves de escopo do SQLite. Capturas visuais seguem um caminho em memória, em requisição auxiliar sem ferramentas.
+
+## Contexto e autorização em 0.3.1
+
+A execução, o histórico e a projeção para o Ollama têm representações distintas. O diário recebe o resultado completo sujeito à filtragem de persistência. O orçamento estima o custo das mensagens e schemas em bytes e reserva tokens para geração. A projeção preserva dados úteis e IDs de fonte, reduz resultados acumulados quando falta espaço e pode finalizar numa chamada sem ferramentas. Lotes de chamadas persistidos mantêm seus resultados na ordem original. A finalização não repete operações já executadas.
+
+As políticas configuradas, o perfil, os mínimos obrigatórios e a avaliação do turno se combinam em `Permissions`. Consultas agrupadas compartilham uma decisão para os termos revisados. O repositório de fontes mantém trechos públicos com validade e capacidade limitadas por sessão, usando a estrutura SQLite existente.
+
+## Contexto operacional em 0.3.2
+
+`WebService` sincroniza o estado da sessão e o navegador real. `WebSelection` identifica intenções e prepara as etapas frequentes. O `Agent` executa essas etapas pelo mesmo registro, autorização, diário e limites do loop de modelo. O contexto operacional é pequeno e pode acompanhar turnos públicos sem incluir histórico ou memórias. [Contexto operacional](OPERATIONAL_CONTEXT.md)

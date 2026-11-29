@@ -1,0 +1,56 @@
+{
+  "browser": {
+    "analyze_image": "allow",
+    "capture_screenshot": "allow",
+    "click_navigation": "allow",
+    "delete_profile": "ask",
+    "fill_form": "ask",
+    "fill_search": "allow",
+    "submit_search": "allow",
+    "inspect_page": "allow",
+    "interact": "ask",
+    "navigate_public": "allow",
+    "submit_form": "ask"
+  },
+  "desktop": {
+    "open_application": "allow",
+    "open_folder": "allow",
+    "open_website": "allow"
+  },
+  "documents": {
+    "download_requested": "allow",
+    "read_public_pdf": "allow"
+  },
+  "history": {
+    "delete_session": "ask",
+    "search": "ask"
+  },
+  "internet": {
+    "deep_research": "allow",
+    "discover": "allow",
+    "read_public_page": "allow",
+    "read_sources": "allow",
+    "review_query": "allow",
+    "search_images": "allow",
+    "search_news": "allow",
+    "search_public": "allow",
+    "search_videos": "allow"
+  },
+  "memory": {
+    "archive": "ask",
+    "create": "ask",
+    "delete": "ask",
+    "read": "allow",
+    "update": "ask"
+  },
+  "reports": {
+    "export": "ask"
+  },
+  "system": {
+    "read_information": "allow",
+    "retry_unknown": "ask"
+  },
+  "terminal": {
+    "execute": "ask"
+  }
+}

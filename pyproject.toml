@@ -1,6 +1,12 @@
 [project]
 name = "assistente-ia"
-version = "0.1.0"
+version = "0.3.2"
 description = "Motor local de agentes para a API nativa do Ollama"
 requires-python = ">=3.11"
 dependencies = []
+
+[project.optional-dependencies]
+web = ["playwright>=1.51,<2", "ddgs>=9.16,<10", "beautifulsoup4>=4.13,<5", "trafilatura>=2,<3", "pymupdf>=1.26,<3"]
+
+[tool.setuptools]
+packages = ["core", "interfaces", "tools", "memory", "storage", "internet", "browser"]

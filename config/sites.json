@@ -1,0 +1,66 @@
+{
+  "youtube": {
+    "aliases": [
+      "youtube"
+    ],
+    "url": "https://www.youtube.com/",
+    "search": [
+      "/results",
+      "search_query"
+    ]
+  },
+  "wikipedia": {
+    "aliases": [
+      "wikipedia",
+      "wikipédia"
+    ],
+    "url": "https://pt.wikipedia.org/",
+    "search": [
+      "/w/index.php",
+      "search"
+    ],
+    "fixed_query": {
+      "fulltext": "1"
+    },
+    "form_fields": {
+      "title": "Especial:Pesquisar"
+    }
+  },
+  "python": {
+    "aliases": [
+      "python.org",
+      "site do python"
+    ],
+    "url": "https://www.python.org/",
+    "search": [
+      "/search/",
+      "q"
+    ],
+    "optional_fields": {
+      "submit": ""
+    }
+  },
+  "github": {
+    "aliases": [
+      "github"
+    ],
+    "url": "https://github.com/"
+  },
+  "google": {
+    "aliases": [
+      "google"
+    ],
+    "url": "https://www.google.com/",
+    "search": [
+      "/search",
+      "q"
+    ]
+  },
+  "django": {
+    "aliases": [
+      "documentação do django",
+      "docs.djangoproject.com"
+    ],
+    "url": "https://docs.djangoproject.com/"
+  }
+}

@@ -1,0 +1,133 @@
+from core.exceptions import AssistenteError
+from core.permissions import require_allowed
+from .cli import confirm
+from .session_cli import SessionCLI, display
+
+WEB_HELP = ("/web [status|on|off|stats]  /browser [start|show|hide|tabs|close|profile [NOME]|open URL]\n"
+            "/browser state|current|elements|inspect|back|forward|reload|search TERMO|screenshot\n"
+            "/task [status|cancel]  /sources  /downloads  /research [mode fast|normal|deep]")
+
+
+class WebCLI(SessionCLI):
+    def run(self):
+        try:
+            super().run()
+        finally:
+            self.web.browser.close()
+
+    def command(self, line):
+        command, _, args = line.partition(" ")
+        args = args.strip()
+        web = self.web
+        if command not in {"/web", "/browser", "/sources", "/downloads", "/research", "/task"}:
+            previous = self.manager.active if self.manager else None
+            try:
+                super().command(line)
+            finally:
+                current = self.manager.active if self.manager else None
+                if previous != current or (self.manager is None and command == "/new"):
+                    web.scope = None
+                    web.sync()
+            if command == "/help":
+                print(WEB_HELP)
+            return
+        web.sync()
+        if command == "/web":
+            if args in {"", "status"}:
+                display(web.status())
+            elif args in {"on", "off"}:
+                web.set_enabled(args == "on")
+                if not web.enabled:
+                    web.browser.close()
+                print("Internet habilitada." if web.enabled else "Internet desabilitada.")
+            elif args == "stats":
+                display(web.stats())
+            else:
+                raise AssistenteError("Use /help para consultar os comandos.")
+        elif command == "/browser":
+            self.browser_command(args)
+        elif command == "/task":
+            if args == "cancel":
+                web.operational.pending.clear()
+                web.operational.errors[:] = ["Tarefa descartada pelo usuário."]
+                web.draft = None
+            elif args not in {"", "status"}:
+                raise AssistenteError("Use /task status ou /task cancel.")
+            display(web.operational_snapshot())
+        elif command == "/sources":
+            display(list(web.sources.items.values()))
+        elif command == "/downloads":
+            display(list(web.files.values()))
+        elif command == "/research":
+            if args.startswith("mode "):
+                mode = args.removeprefix("mode ").strip()
+                if mode not in {"fast", "normal", "deep"}:
+                    raise AssistenteError("Escolha fast, normal ou deep.")
+                web.mode = mode
+            elif args:
+                raise AssistenteError("Use /research mode fast|normal|deep.")
+            display({"modo": web.mode, "limites": {k: v for k, v in web.config.items() if k.startswith("max_") or k == "task_seconds"},
+                     "uso": web.stats()})
+
+    def browser_command(self, args):
+        browser = self.web.browser
+        if args in {"", "state", "current"}:
+            display(browser.synchronize())
+        elif args == "close":
+            require_allowed(self.agent.permissions.check("navegador", {"action": "stop"}))
+            browser.close()
+            self.web.draft = None
+        elif args == "tabs":
+            require_allowed(self.agent.permissions.check("navegador", {"action": "tabs"}))
+            display(browser.list_tabs())
+        elif args == "profile":
+            display({"perfil": browser.profile.name if browser.profile else "descartável"})
+        elif args == "profile temporary":
+            browser.close()
+            browser.profile = None
+        elif args.startswith("profile delete "):
+            name = args.removeprefix("profile delete ").strip()
+            if not self.web.config["persistent_profiles"] or self.web.temporary:
+                raise AssistenteError("Perfis persistentes indisponíveis.")
+            import re
+            import shutil
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", name):
+                raise AssistenteError("Nome de perfil inválido.")
+            path = self.web.profiles / self.manager.sessions.agent / name
+            if path.is_symlink() or not path.is_dir():
+                raise AssistenteError("Perfil não encontrado.")
+            if self.agent.permissions.check("excluir_perfil_navegador", {"perfil": name, "diretorio": str(path)},
+                                            op="browser.delete_profile", confirm=confirm) == "confirmada":
+                browser.close()
+                shutil.rmtree(path)
+                browser.profile = None
+        elif args.startswith("profile "):
+            self.web.select_profile(args.removeprefix("profile ").strip())
+        elif not self.web.enabled:
+            raise AssistenteError("Habilite a internet com /web on.")
+        elif args in {"show", "hide", "start", "inspect", "elements", "back", "forward", "reload", "screenshot"} or args.startswith(("open ", "search ")):
+            action, _, value = args.partition(" ")
+            name = "navegador"
+            if action == "open":
+                arguments = {"action": "navigate", "reference": value.strip()}
+            elif action == "search":
+                name, arguments = "pesquisar_no_site", {"action": "search", "term": value.strip()}
+            elif action == "screenshot":
+                name, arguments = "analisar_pagina_visual", {"action": "capture"}
+            else:
+                arguments = {"action": "inspect" if action == "elements" else action}
+            if action in {"show", "hide"} and browser.headless != (action == "hide") and browser.status()["ativo"]:
+                raise AssistenteError("Feche o navegador controlado com /browser close antes de trocar o modo.")
+            self.web.begin(args, self.model())
+            try:
+                result = self.agent.registry.execute(name, arguments, self.agent.selection.extra, self.agent.permissions)
+                self.web.operational.begin("navegador", action, [])
+                self.web.operational.record(name, result)
+                if browser.profile:
+                    display({"estado": browser.status(), "etapa": result.get("etapa")})
+                else:
+                    display(result)
+            finally:
+                self.web.finish({})
+        else:
+            raise AssistenteError("Use /help para consultar os comandos.")

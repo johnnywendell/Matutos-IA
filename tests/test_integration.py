@@ -49,3 +49,36 @@ class IntegrationTest(unittest.TestCase):
             exchanged = cli.agent.context.turns[-1]
             self.assertTrue(any("ram_bytes" in message["content"] for message in exchanged if message["role"] == "tool"))
             self.assertTrue(answer.strip())
+
+    def test_persistent_profile_recovers_real_tool_context_and_metrics(self):
+        import tempfile
+        from argparse import Namespace
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from main import build_cli, read_config
+
+        name = os.environ.get("OLLAMA_TEST_MODEL", "qwen3.5:9b")
+        alias = {"qwen3.5:9b": "9b", "qwen3:14b": "14b"}[name]
+        with tempfile.TemporaryDirectory() as folder:
+            def config(path):
+                data = read_config(path)
+                if path == "config/settings.json":
+                    data["database_path"] = str(Path(folder) / "data" / "assistant.db")
+                if path == "config/models.json":
+                    data["models"][alias]["keep_alive"] = 0
+                return data
+
+            options = Namespace(temporary=False, read_memories=False, model=alias, resume=None)
+            with patch("main.read_config", side_effect=config), patch("main.configure"), patch("main.notify") as notify:
+                cli = build_cli(options)
+                cli.response("Use obter_informacoes_sistema para consultar a quantidade total de memória RAM desta máquina.")
+                first = cli.manager.active
+                results = [call.args[1] for call in notify.call_args_list if call.args[0] == "obter_informacoes_sistema" and call.args[1]]
+                self.assertTrue(results)
+                options.resume = first
+                resumed = build_cli(options)
+                history = resumed.manager.messages.history(first)
+                self.assertEqual(history[0][1][2]["tool_name"], "obter_informacoes_sistema")
+                self.assertTrue(resumed.manager.metrics.stats(first)[0]["prompt_tokens"])
+                self.assertTrue(resumed.response("Resuma em uma frase o assunto da pergunta anterior."))

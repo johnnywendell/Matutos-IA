@@ -80,3 +80,9 @@ Respeite os limites das ferramentas e as permissões configuradas.
 - Valide com `venv/bin/python -m unittest discover -s tests -v`.
 - Use `config/settings.json`, `config/models.json` e `agents/personal/` para configurações e instruções do runtime. O arquivo `config/opencode.json` é legado.
 - Atualize o changelog ao registrar mudanças por versão. Consulte `docs/SECURITY.md` antes de ampliar as ferramentas ou permissões.
+
+- Use os guias de internet e navegador para testar recursos web. Preserve a política de rede e restrinja testes a dados públicos ou fixtures autorizadas.
+
+- Use `config/permissions.json` para autonomia e preserve os ajustes do operador em `config/models.json`. Valide novos fluxos com respostas finais e referências de fontes efetivamente lidas.
+
+- Para navegação contínua, preserve o estado do Playwright na sessão e valide cada etapa com evidência da ferramenta. Use fixtures e o guia de [contexto operacional](docs/OPERATIONAL_CONTEXT.md).

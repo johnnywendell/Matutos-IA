@@ -3,9 +3,11 @@
 | Fase | Escopo |
 | --- | --- |
 | MVP 0.1 | Harness local, ferramentas básicas, CLI, permissões, contexto volátil e logs |
-| MVP 0.2 | Sessões persistentes e gerenciamento avançado de contexto |
-| MVP 0.3 | Navegação e pesquisa na internet com Playwright |
-| MVP 0.4 | Memória persistente com SQLite |
+| MVP 0.2 | Sessões persistentes, contexto avançado, memória SQLite, métricas e backup |
+| MVP 0.3 | Pesquisa, leitura pública, navegação Playwright, fontes, downloads, documentos e visão |
+| MVP 0.3.1 | Orçamento de contexto, permissão por operação, retenção de fontes e modos de pesquisa |
+| MVP 0.3.2 | Contexto operacional, navegação contínua, pesquisa no site e evidências de conclusão |
+| MVP 0.4 | Escopo de memória SQLite incorporado ao MVP 0.2 |
 | MVP 0.5 | Integração com e-mails |
 | MVP 0.6 | Reconhecimento de voz com Faster Whisper |
 | MVP 0.7 | Síntese de voz com Piper |
@@ -13,4 +15,4 @@
 | MVP 0.9 | Integração MCP e agentes especializados |
 | MVP 1.0 | Interface gráfica e consolidação |
 
-Streaming, seleção automática de modelos, visão, execução em segundo plano e delegação poderão ser planejados após a validação do motor inicial. As pastas preexistentes reservadas a funcionalidades futuras permanecem fora do código ativo.
+Streaming, seleção automática de modelos, OCR, navegação autenticada e execução em segundo plano e delegação poderão ser planejados após a validação do motor inicial. As pastas preexistentes reservadas a funcionalidades futuras permanecem fora do código ativo.

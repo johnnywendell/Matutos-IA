@@ -19,6 +19,7 @@ class Model:
     num_predict: int
     keep_alive: str | int
     think: bool
+    context_budget: int | None = None
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name:
@@ -27,6 +28,8 @@ class Model:
             raise ValueError("O modelo exige 0 < num_predict < num_ctx.")
         if type(self.think) is not bool or type(self.temperature) not in (int, float) or not 0 <= self.temperature <= 2:
             raise ValueError("Thinking ou temperatura inválidos.")
+        if self.context_budget is not None and (type(self.context_budget) is not int or self.context_budget < 512):
+            raise ValueError("Orçamento de contexto inválido.")
         if type(self.keep_alive) not in (str, int):
             raise ValueError("keep_alive inválido.")
 
@@ -51,8 +54,8 @@ class OllamaClient:
             raise ValueError("Timeout do Ollama inválido.")
         self.host, self.port, self.timeout = host, url.port or 11434, timeout
 
-    def _request(self, path: str, payload: dict | None = None) -> dict:
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+    def _request(self, path: str, payload: dict | None = None, *, timeout=None) -> dict:
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout if timeout is None else timeout)
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode() if payload is not None else None
             connection.request("POST" if body is not None else "GET", path, body, {"Content-Type": "application/json"})
@@ -95,11 +98,17 @@ class OllamaClient:
             if exc.status != 404:
                 raise
 
-    def chat(self, model: Model, messages: list[dict], tools: list[dict]) -> ChatResponse:
+    def capabilities(self, model: str) -> list[str]:
+        result = self._request("/api/show", {"model": model}).get("capabilities", [])
+        if not isinstance(result, list) or any(not isinstance(item, str) for item in result):
+            raise OllamaError("Capacidades do modelo inválidas.")
+        return result
+
+    def chat(self, model: Model, messages: list[dict], tools: list[dict], *, timeout=None) -> ChatResponse:
         options = {"temperature": model.temperature, "num_ctx": model.num_ctx, "num_predict": model.num_predict}
         payload = {"model": model.name, "messages": messages, "tools": tools, "stream": False,
                    "options": options, "keep_alive": model.keep_alive, "think": model.think}
-        result = self._request("/api/chat", payload)
+        result = self._request("/api/chat", payload) if timeout is None else self._request("/api/chat", payload, timeout=timeout)
         message = result.get("message")
         if result.get("done") is not True or not isinstance(message, dict) or message.get("role") != "assistant":
             raise OllamaError("Resposta de chat incompleta ou inválida.")
@@ -113,7 +122,7 @@ class OllamaClient:
             json.dumps(message, ensure_ascii=False, allow_nan=False).encode()
         except (ValueError, RecursionError) as exc:
             raise OllamaError("Mensagem do Ollama contém valores inválidos.") from exc
-        metrics = {key: result[key] for key in METRICS if type(result.get(key)) is int and result[key] >= 0}
+        metrics = {key: result[key] for key in METRICS if type(result.get(key)) is int and 0 <= result[key] < 2**63}
         logger.info("modelo=%s métricas=%s chamadas=%d", model.name, metrics, len(calls))
         reason = result.get("done_reason")
         return ChatResponse(message, metrics, reason if isinstance(reason, str) else "")

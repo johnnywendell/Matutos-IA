@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from time import monotonic
 
-from .exceptions import ToolError
+from .exceptions import AssistenteError, ToolError
 from .permissions import Permissions, Policy, Risk, require_allowed
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ class Tool:
     policy: Policy
     timeout: float | None = None
     prepare: Callable[[dict], dict] | None = None
+    authorize: Callable | None = None
 
 
 class ToolRegistry:
@@ -44,7 +45,7 @@ class ToolRegistry:
         return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}}
                 for t in self.list(allowed)]
 
-    def execute(self, name: str, args: dict, allowed: Collection[str], permissions: Permissions) -> dict:
+    def execute(self, name: str, args: dict, allowed: Collection[str], permissions: Permissions, before_run=None) -> dict:
         tool = self.get(name)
         if name not in allowed:
             raise ToolError("Ferramenta indisponível neste perfil.")
@@ -53,7 +54,10 @@ class ToolRegistry:
         try:
             validate(args, tool.schema)
             prepared = tool.prepare(args) if tool.prepare else args
-            decision = permissions.check(name, prepared, tool.policy, tool.risk)
+            decision = (tool.authorize(permissions, prepared) if tool.authorize
+                        else permissions.check(name, prepared, tool.policy, tool.risk))
+            if before_run is not None:
+                decision = before_run(decision, prepared)
             logger.info("ferramenta=%s autorização=%s", name, decision)
             require_allowed(decision)
             result = tool.run(**prepared) if tool.timeout is None else tool.run(**prepared, timeout=tool.timeout)
@@ -61,7 +65,7 @@ class ToolRegistry:
                 raise ToolError("Resultado de ferramenta inválido.")
             outcome = "falha" if result.get("ok") is False else "ok"
             return result
-        except ToolError:
+        except AssistenteError:
             raise
         except Exception as exc:
             logger.debug("ferramenta=%s tipo_erro=%s", name, type(exc).__name__)

@@ -4,8 +4,9 @@ import shlex
 from core.agent import Agent
 from core.exceptions import AssistenteError
 from core.ollama_client import Model
+from core.permissions import OPERATIONS
 
-HELP = "/help  /models  /model 9b  /model 14b  /tools  /status  /clear  /exit"
+HELP = "/help  /models  /model 9b  /model 14b  /tools  /status  /permissions  /verbose on|off  /clear  /exit"
 
 
 def safe_text(value: str) -> str:
@@ -26,10 +27,28 @@ def confirm(name: str, args: dict) -> bool:
 
 def notify(name: str, result: dict | None) -> None:
     if result is None:
-        print(f"  → {safe_text(name[:80])}")
+        labels = {"pesquisar_web": "[Pesquisa] Consultando termos públicos…",
+                  "pesquisar_aprofundado": "[Pesquisa] Buscando e lendo fontes…",
+                  "navegador": "[Navegador] Solicitando operação…",
+                  "pesquisar_no_site": "[Interação] Verificando o controle ou o destino de pesquisa…",
+                  "ler_pagina": "[Leitura] Selecionando o trecho da fonte…",
+                  "ler_pdf": "[Leitura] Processando o PDF…",
+                  "analisar_pagina_visual": "[Visão] Processando a captura…"}
+        print(labels.get(name, f"  → {safe_text(name[:80])}"), flush=True)
         return
-    result_text = json.dumps(result, ensure_ascii=True)
-    print(f"  ← {result_text[:280]}{'…' if len(result_text) > 280 else ''}")
+    for key, label in (("resultados", "resultados encontrados"), ("fontes_extraidas", "fontes extraídas")):
+        if key in result:
+            print(f"  {len(result[key])} {label}.")
+            return
+    if "erro" in result:
+        print("  " + safe_text(str(result["erro"])[:180]))
+    elif result.get("etapa"):
+        print("  " + result["etapa"].replace("_", " ").capitalize() + ".")
+    elif name in {"ler_pagina", "ler_pdf"}:
+        print("  Leitura concluída.")
+    elif name not in {"capacidades_web", "pesquisar_web", "pesquisar_aprofundado"}:
+        result_text = json.dumps(result, ensure_ascii=True)
+        print(f"  ← {result_text[:240]}{'…' if len(result_text) > 240 else ''}")
 
 
 class CLI:
@@ -37,6 +56,8 @@ class CLI:
         self.agent = agent
         self.models = models
         self.alias = default
+        self.verbose = False
+        self.base_notify = agent.notify
 
     def change_model(self, alias: str) -> None:
         if alias not in self.models:
@@ -46,7 +67,7 @@ class CLI:
             self.alias = alias
 
     def run(self) -> None:
-        print("Assistente IA 0.1 ·", self.models[self.alias].name, "· /help")
+        print("Assistente IA 0.3.2 ·", self.models[self.alias].name, "· /help")
         while True:
             try:
                 message = input("\nVocê › ").strip()
@@ -55,18 +76,30 @@ class CLI:
                 if message.startswith("/"):
                     self.command(message)
                 elif message:
-                    print("Assistente ›", safe_text(self.agent.respond(message, self.models[self.alias])))
+                    print("Assistente ›", safe_text(self.response(message)))
             except EOFError:
                 return
             except KeyboardInterrupt:
                 print("\nInterrompido. Digite /exit para sair.")
             except AssistenteError as exc:
                 print("Erro ›", safe_text(str(exc)))
+            except OSError:
+                print("Erro › Falha de acesso a um recurso local.")
+
+    def response(self, message: str) -> str:
+        return self.agent.respond(message, self.models[self.alias])
 
     def command(self, line: str) -> None:
         command, _, argument = line.partition(" ")
         if command == "/help":
             print(HELP)
+        elif command == "/permissions":
+            self.permissions_command(argument.strip())
+        elif command == "/verbose":
+            if argument.strip() not in {"on", "off"}:
+                raise AssistenteError("Use /verbose on ou /verbose off.")
+            self.verbose = argument.strip() == "on"
+            self.agent.notify = self.verbose_notify if self.verbose else self.base_notify
         elif command == "/models":
             for alias, model in self.models.items():
                 print(alias, model.name, "(ativo)" if alias == self.alias else "")
@@ -85,3 +118,31 @@ class CLI:
             print("Contexto limpo.")
         else:
             print("Comando desconhecido. Consulte /help.")
+
+    def verbose_notify(self, name, result):
+        if result is None:
+            self.base_notify(name, None)
+        else:
+            from core.privacy import scrub
+            print(safe_text(json.dumps(scrub(result), ensure_ascii=False))[:2400])
+
+    def permissions_command(self, query):
+        permissions = self.agent.permissions
+        if query == "path":
+            print(permissions.path or "Políticas internas.")
+        elif query == "reload":
+            if not permissions.path:
+                raise AssistenteError("Arquivo de permissões indisponível.")
+            permissions.reload()
+            print("Permissões recarregadas.")
+        elif query.startswith("show "):
+            op = query.removeprefix("show ").strip()
+            if op not in OPERATIONS:
+                raise AssistenteError("Operação desconhecida.")
+            print(json.dumps(permissions.describe(op), ensure_ascii=False, indent=2))
+        else:
+            entries = [permissions.describe(op) for op in sorted(OPERATIONS) if not query or op.startswith(query + ".")]
+            if not entries:
+                raise AssistenteError("Categoria desconhecida.")
+            for entry in entries:
+                print(entry["operacao"], entry["efetiva"], f"(mínimo {entry['restricao']})")

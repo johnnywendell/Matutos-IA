@@ -1,0 +1,32 @@
+{
+  "enabled": true,
+  "providers": [
+    "ddgs",
+    "wikimedia",
+    "github"
+  ],
+  "region": "br-pt",
+  "timeout": 20,
+  "browser_timeout": 20,
+  "task_seconds": 150,
+  "max_queries": 10,
+  "max_pages": 12,
+  "max_actions": 16,
+  "max_vision": 2,
+  "max_download_bytes": 16000000,
+  "max_response_bytes": 2000000,
+  "browser_engine": "chromium",
+  "headless": true,
+  "browser_binaries": "data/playwright",
+  "downloads": "data/downloads",
+  "reports": "data/reports",
+  "visual_model": "9b",
+  "local_test_origins": [],
+  "persistent_profiles": false,
+  "profiles": "data/browser-profiles",
+  "cache_seconds": 180,
+  "default_results": 4,
+  "source_retention_seconds": 300,
+  "source_retention_count": 24,
+  "source_content_chars": 18000
+}

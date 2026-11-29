@@ -12,5 +12,8 @@
     "kate": "kate",
     "calculadora": "kcalc",
     "navegador": "xdg-open"
-  }
+  },
+  "database_path": "data/assistant.db",
+  "summary_threshold_bytes": 5000,
+  "context_bytes_per_token": 2
 }
