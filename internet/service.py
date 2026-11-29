@@ -6,9 +6,9 @@ from importlib.util import find_spec
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urlsplit
 
-from browser.manager import BrowserManager
+from browser.service import BrowserService
 from browser.vision import VisionService
 from core.exceptions import ToolError
 from core.operational_context import OperationalContext, mentions
@@ -21,7 +21,7 @@ from .http_client import HTTPClient
 from .public_docs import related_terms
 from .research import ResearchService
 from .search import DDGSProvider, GitHubProvider, SearchManager, SearchQuery, WikimediaProvider
-from .security import NetworkPolicy, canonical, public_record
+from .security import NetworkPolicy, canonical, normalize_web_url, public_record, web_references
 from .sources import HTTP_URL, SourceRegistry, WebRepository
 
 
@@ -32,6 +32,8 @@ class WebService:
         self.sites = json.loads(catalog.read_text()) if catalog.is_file() else {}
         self.operational = OperationalContext()
         self.draft = None
+        self.search_page = None
+        self.desktop_url = None
         self.last_download = None
         self.config, self.session_service = config, session_service
         self.permissions = confirm if isinstance(confirm, Permissions) else Permissions({}, confirm)
@@ -47,8 +49,15 @@ class WebService:
         self.http = HTTPClient(policy, config["timeout"], config["max_response_bytes"])
         providers = {"ddgs": DDGSProvider(), "wikimedia": WikimediaProvider(self.http), "github": GitHubProvider(self.http)}
         self.searcher = SearchManager([providers[key] for key in config["providers"]], timeout=config["timeout"])
-        self.browser = BrowserManager(self.http, engine=config["browser_engine"], headless=config["headless"],
-                                      timeout=config["browser_timeout"], binaries=root / config["browser_binaries"])
+        native_consent = config.get("accept_native_network_risk")
+        if native_consent is None:
+            consent_file = root / "data/browser-native-network-consent"
+            native_consent = consent_file.is_file() and consent_file.read_text(encoding="utf-8").strip() == "accepted"
+        self.browser = BrowserService(policy, engine=config["browser_engine"], headless=config["headless"],
+                                      timeout=config["browser_timeout"], binaries=root / config["browser_binaries"],
+                                      channel=config.get("browser_channel"), viewport=config.get("browser_viewport"),
+                                      locale=config.get("browser_locale", "pt-BR"),
+                                      accept_native_network_risk=native_consent)
         self.vision = VisionService(client, config["visual_model"], models)
         self.downloads = Downloads(self.http, root / config["downloads"], config["max_download_bytes"])
         self.reports = root / config["reports"]
@@ -71,7 +80,7 @@ class WebService:
             self.browser.close()
             self.browser.profile = None
             self.operational = OperationalContext()
-            self.draft = self.last_download = None
+            self.draft = self.last_download = self.desktop_url = self.search_page = None
             self.enabled = self.session_enabled.get(session, self.config["enabled"])
             self.sources.reset(self.repository.list(session, "source") if self.repository and session else ())
             self.files = {row["id"]: row for row in self.repository.list(session, "download")} if self.repository and session else {}
@@ -84,10 +93,21 @@ class WebService:
             self.report_sources.clear()
             self.scope = session
 
+    def remember_search_context(self):
+        if self.browser.current is not None:
+            self.search_page = (self.browser.current, self.browser.navigation_epoch)
+
+    def search_context(self):
+        return self.search_page is not None and self.search_page == (self.browser.current, self.browser.navigation_epoch)
+
     def operational_snapshot(self):
         snapshot = {**self.browser.status(), **self.operational.snapshot()}
         if self.operational.search_field in self.browser.elements.items:
             snapshot["campo"] = self.operational.search_field
+        if self.search_context():
+            snapshot["objetivo_na_aba"] = "pesquisa no site"
+        if self.desktop_url:
+            snapshot["abertura_navegador_padrao"] = public_record(self.desktop_url)
         return snapshot
 
     def set_enabled(self, enabled):
@@ -229,7 +249,7 @@ class WebService:
             result["observacao"] = "Sem resultados verificáveis. Tente outra consulta ou informe uma URL pública."
         return result
 
-    def resolve(self, reference):
+    def resolve(self, reference, *, browser=False):
         if not isinstance(reference, str):
             raise ToolError("Informe uma URL autorizada ou um ID de fonte.")
         if reference in self.sources.items:
@@ -238,6 +258,13 @@ class WebService:
             if reference.casefold() in {name, *site["aliases"], site["url"].casefold()} and any(
                     mentions(self.text, alias) for alias in site["aliases"]):
                 return canonical(site["url"], fragments=True)
+        if browser:
+            url = normalize_web_url(reference)
+            if url == self.desktop_url:
+                return url
+            if url not in web_references(self.text) and url not in {item["url"] for item in self.sources.items.values()}:
+                raise ToolError("Use um endereço da solicitação ou uma referência de fonte.")
+            return url
         url = canonical(reference, fragments=True)
         explicit = set()
         for match in HTTP_URL.findall(self.text):
@@ -344,8 +371,9 @@ class WebService:
                              title=result["metadados"].get("title"), mime="application/pdf")
         return {"fonte": source, **result}
 
-    def browse(self, action, reference=None, tab=None, element=None, term=None, offset=0, kind=None):
-        self.charge("actions")
+    def browse(self, action, reference=None, tab=None, element=None, term=None, offset=0, kind=None, role=None):
+        if self.enabled or action not in {"current", "tabs"}:
+            self.charge("actions")
         if action in {"show", "hide", "start", "stop"}:
             if action == "stop":
                 self.browser.close()
@@ -355,9 +383,18 @@ class WebService:
                     raise ToolError("Feche as abas com /browser close antes de trocar o modo.")
                 self.browser.headless = action == "hide"
             return self.browser.start()
-        url = self.resolve(reference) if action == "navigate" else None
+        if action == "close_tab":
+            requested = re.fullmatch(r"\s*feche (?:a|esta) aba(?:\s+(\d+))?[.!]?\s*", self.text, re.I)
+            if not requested or (requested[1] or self.browser.status()["aba"]) != tab:
+                raise ToolError("O fechamento de abas exige pedido explícito do usuário.")
+        url = self.resolve(reference, browser=True) if action == "navigate" else None
         with self.measured("navegacao_s"):
-            result = self.browser.browse(action, url=url, tab=tab, element=element, term=term, offset=offset, kind=kind, deadline=self.deadline)
+            result = self.browser.browse(action, url=url, tab=tab, element=element, term=term, offset=offset, kind=kind, role=role, deadline=self.deadline)
+        if action == "diagnostics":
+            result["ultima_acao"] = self.operational.last_action or None
+            result["ultimo_erro"] = self.operational.errors[-1] if self.operational.errors else None
+        if action == "navigate" and result.get("etapa") == "pagina_carregada":
+            self.desktop_url = None
         if not self.browser.profile and result.get("texto") and result.get("url", "").startswith(("https://", "http://")):
             result["fonte"] = self.source(result["url"], state="extraido", title=result.get("titulo"), mime="text/html")
         return result
@@ -368,7 +405,7 @@ class WebService:
             raise ToolError("Nenhuma aba ativa para pesquisar.")
         action = args.get("action", "search")
         if action == "locate":
-            return {"action": action}
+            return {"action": action, "element": args.get("element")}
         if action == "search" and re.search(r"\b(?:não|nunca|sem)\s+(?:envie|enviar|submeta|pesquisar|pesquise|busque)\b", self.text, re.I):
             raise ToolError("O pedido não autoriza enviar uma pesquisa.")
         if monotonic() >= self.deadline:
@@ -380,46 +417,34 @@ class WebService:
         if not term or len(term) > 180 or SECRET.search(term) or re.search(r"[^\s]+@[^\s]+|\d{10,}|/(?:home|etc)/", term):
             raise ToolError("Informe um termo público, sem credenciais ou dados privados.")
         explicit = mentions(self.text, term) or term in self.text
-        prior = self.draft == (page, page.url, self.browser.navigation_epoch, term) and bool(re.search(r"\b(?:pesquise|busque|envie|enter)\b", self.text, re.I))
+        prior = self.draft == (page, page.url, self.browser.navigation_epoch, term) and bool(re.search(r"\b(?:pesquis(?:e|ar)|busque|envie|enter)\b", self.text, re.I))
         public_term = explicit or prior
-        strategy = args.get("strategy", "interaction")
         url = urlsplit(page.url)
         site = next((site for site in self.sites.values() if "search" in site and url.netloc == urlsplit(site["url"]).netloc
                      and url.scheme == "https"), None)
-        if strategy == "url":
-            if action != "search" or not site or self.browser.profile or re.search(r"elementos|preench|interag|campo|barra", self.text, re.I):
-                raise ToolError("A pesquisa por URL não está disponível para este pedido.")
-            path, key = site["search"]
-            extra = site.get("fixed_query", {})
-            destination = urljoin(site["url"], path) + "?" + urlencode({key: term, **extra})
-            self.http.policy.target(destination)
-            return {"action": action, "strategy": strategy, "term": term, "destination": destination,
-                    "key": key, "public": public_term, "element": None, "extra": extra}
-        identifier, item = self.browser.search_control()
+        identifier, item = self.browser.search_control(args.get("element"))
         data = item.data
+        if data["form_sensitive"]:
+            raise ToolError("O campo pertence a um formulário com credenciais, pagamentos ou arquivos.")
         destination, key = data["form_action"], data["name"]
         public = bool(site and public_term and not self.browser.profile)
-        extra, optional = {}, {}
+        fields = []
         if action == "search":
-            if not destination or not key or data["form_method"] != "get" or self.browser._origin(destination) != self.browser._origin(page.url):
-                raise ToolError("A pesquisa exige formulário GET no domínio da página.")
-            self.http.policy.target(destination)
-            target = urlsplit(destination)
-            fields = item.handle.evaluate("""e => Array.from(e.form.elements)
-                .filter(x => x.name && !x.disabled && x !== e).map(x => [x.name, x.type, x.value])""")
-            optional = site.get("optional_fields", {}) if site else {}
-            fixed = site.get("form_fields", {}) if site else {}
-            known = optional | fixed
-            if len(fields) <= len(known) and len({field[0] for field in fields}) == len(fields) and all(
-                    kind == ("hidden" if name in fixed else "submit") and name in known and known[name] == value for name, kind, value in fields):
-                extra = {name: value for name, _, value in fields}
-                optional = {name: value for name, value in extra.items() if name in optional}
-                extra = {name: value for name, value in extra.items() if name not in optional}
+            if item.frame != page.main_frame:
+                raise ToolError("Envio de pesquisa em frame exige revisão no documento principal.")
+            if destination:
+                if not key or data["form_method"] != "get" or self.browser._origin(destination) != self.browser._origin(page.url):
+                    raise ToolError("A pesquisa exige formulário GET no domínio da página.")
+                self.browser.validate(destination)
+                fields = self.browser.form_values(item, exclude_control=True)
+                target = urlsplit(destination)
+                public = bool(public and not fields and not target.query and site["search"] == [target.path, key])
             else:
-                raise ToolError("O formulário de pesquisa contém campos adicionais que a operação não envia.")
-            public = bool(public and not target.query and site["search"] == [target.path, key])
-        return {"action": action, "strategy": strategy, "term": term, "destination": destination,
-                "key": key, "public": public, "element": identifier, "extra": extra, "optional": optional}
+                if not public_term or data["role"] not in {"combobox", "searchbox"}:
+                    raise ToolError("Envio sem formulário exige um controle semântico e termo público fornecido pelo usuário.")
+                destination, public = self.browser.validate(page.url), False
+        return {"action": action, "term": term, "destination": destination, "key": key,
+                "public": public, "element": identifier, "fields": fields}
 
     def authorize_site_search(self, permissions, args):
         op = {"locate": "browser.inspect_page", "fill": "browser.fill_search", "search": "browser.submit_search"}[args["action"]]
@@ -427,27 +452,26 @@ class WebService:
             op = "browser.fill_form" if args["action"] == "fill" else "browser.submit_form"
         return permissions.check("pesquisar_no_site", args, op=op)
 
-    def site_search(self, action, term=None, strategy=None, destination=None, key=None, public=False, element=None, extra=None, optional=None):
+    def site_search(self, action, term=None, destination=None, key=None, public=False, element=None, fields=None):
         self.charge("actions")
         browser = self.browser
         with self.measured("navegacao_s"):
             if action == "locate":
-                identifier, item = browser.search_control()
+                self.remember_search_context()
+                identifier, item = browser.search_control(element)
                 return {"campo": identifier, "controle": item.data["label"], "etapa": "campo_localizado"}
-            if strategy == "url":
-                self.draft = None
-                return browser.navigate_search(destination, term, key, extra, self.deadline)
-            page = browser.current
+            approved = {"action": action, "term": term, "destination": destination, "key": key,
+                        "public": public, "element": element, "fields": fields}
+            if self.prepare_site_search({"action": action, "term": term, "element": element}) != approved:
+                raise ToolError("O campo ou formulário mudou após a confirmação.")
+            page = browser.page()
             item = browser.elements.get(page, element)
             if action == "fill":
-                browser.deadline = None
-                item.handle.fill(term, timeout=browser.timeout * 1000)
-                if item.handle.input_value() != term:
-                    raise ToolError("O valor do campo não foi confirmado.")
-                self.draft = (page, page.url, self.browser.navigation_epoch, term) if public else None
+                browser.fill(item, term, browser.remaining(self.deadline))
+                self.draft = (page, page.url, browser.navigation_epoch, term) if not browser.profile else None
                 return {"campo": element, "etapa": "campo_preenchido"}
             self.draft = None
-            return browser.submit_search(item, term, destination, key, extra, optional, self.deadline)
+            return browser.submit_search(item, term, destination, key, self.deadline)
 
     def interact(self, **args):
         self.charge("actions")
@@ -463,7 +487,7 @@ class WebService:
             image = b""
         return self.browser.capture() if full and not element and not 0 < len(image) <= 1_500_000 else image
 
-    def analyze(self, full=False, element=None, action="analyze", reference=None, page=1):
+    def analyze(self, full=False, element=None, action="analyze", reference=None, page=1, target=None):
         self.charge("vision")
         if action == "capture":
             image = self.capture(full, element)
@@ -491,8 +515,25 @@ class WebService:
         else:
             image = self.capture(full, element)
         prompt = "Descreva em português a organização visual, componentes e gráficos legíveis. Indique incertezas."
+        if action == "locate":
+            if not target:
+                raise ToolError("Informe qual controle deve ser localizado.")
+            prompt = ("Localize apenas o controle representado por este alvo: " + json.dumps(target, ensure_ascii=False)
+                      + '. Responda só com JSON {"encontrado":bool,"tipo":"...","referencia_visual":"..."}. Sem coordenadas.')
         with self.measured("visao_s"):
-            return self.vision.analyze(image, prompt, self.model, self.deadline - monotonic())
+            result = self.vision.analyze(image, prompt, self.model, self.deadline - monotonic())
+        if action != "locate":
+            return result
+        raw = result.pop("analise").strip()
+        try:
+            hint = json.loads(raw.removeprefix("```json").removesuffix("```").strip())
+            if not isinstance(hint, dict) or type(hint.get("encontrado")) is not bool:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise ToolError("A visão não retornou uma pista estruturada.")
+        return {**result, "pista_visual": {"encontrado": hint["encontrado"],
+                "tipo": str(hint.get("tipo", ""))[:60], "referencia_visual": str(hint.get("referencia_visual", ""))[:160],
+                "acao_sugerida": "validar_elemento_dom"}}
 
     def export(self, objective, summary, format):
         self.charge("exports")
@@ -531,6 +572,17 @@ class WebService:
 
 
 def validate_config(config, models):
+    if type(config.get("accept_native_network_risk", False)) is not bool:
+        raise ValueError("accept_native_network_risk deve ser booleano.")
+    if config.get("browser_channel") not in {None, "chrome", "chromium"} or (
+            config.get("browser_channel") and config["browser_engine"] != "chromium"):
+        raise ValueError("Canal do navegador inválido.")
+    viewport = config.get("browser_viewport", {"width": 1440, "height": 900})
+    if not isinstance(viewport, dict) or set(viewport) != {"width", "height"} or any(
+            type(value) is not int or not 320 <= value <= 3840 for value in viewport.values()):
+        raise ValueError("Viewport do navegador inválido.")
+    if not re.fullmatch(r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*", config.get("browser_locale", "pt-BR")):
+        raise ValueError("Locale do navegador inválido.")
     for name in ("enabled", "headless", "persistent_profiles"):
         if type(config[name]) is not bool:
             raise ValueError("Opções booleanas da internet inválidas.")

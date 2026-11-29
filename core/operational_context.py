@@ -16,6 +16,7 @@ class OperationalContext:
     last_action: str = ""
     evidence: dict = field(default_factory=dict)
     search_field: str = ""
+    recovery: dict = field(default_factory=dict)
     inspection_generation: int | None = None
 
     def begin(self, capability, objective, steps):
@@ -23,6 +24,7 @@ class OperationalContext:
         self.pending = list(steps)
         self.completed.clear()
         self.errors.clear()
+        self.recovery.clear()
 
     def record(self, name, result):
         self.last_action = name
@@ -39,4 +41,4 @@ class OperationalContext:
         return {"capacidade": self.capability, "objetivo": self.objective,
                 "pendentes": [step[2] for step in self.pending], "concluidas": self.completed,
                 "ultima_acao": self.last_action, "ultima_inspecao": self.inspection_generation,
-                "evidencia": self.evidence, "erros": self.errors}
+                "evidencia": self.evidence, "erros": self.errors, **({"recuperacao": self.recovery} if self.recovery else {})}

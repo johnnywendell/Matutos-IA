@@ -4,7 +4,7 @@ from .cli import confirm
 from .session_cli import SessionCLI, display
 
 WEB_HELP = ("/web [status|on|off|stats]  /browser [start|show|hide|tabs|close|profile [NOME]|open URL]\n"
-            "/browser state|current|elements|inspect|back|forward|reload|search TERMO|screenshot\n"
+            "/browser current|inspect|diagnostics|back|forward|reload|search TERMO|screenshot\n"
             "/task [status|cancel]  /sources  /downloads  /research [mode fast|normal|deep]")
 
 
@@ -72,14 +72,13 @@ class WebCLI(SessionCLI):
     def browser_command(self, args):
         browser = self.web.browser
         if args in {"", "state", "current"}:
-            display(browser.synchronize())
+            self.browser_tool("navegador", {"action": "current"})
         elif args == "close":
             require_allowed(self.agent.permissions.check("navegador", {"action": "stop"}))
             browser.close()
             self.web.draft = None
         elif args == "tabs":
-            require_allowed(self.agent.permissions.check("navegador", {"action": "tabs"}))
-            display(browser.list_tabs())
+            self.browser_tool("navegador", {"action": "tabs"})
         elif args == "profile":
             display({"perfil": browser.profile.name if browser.profile else "descartável"})
         elif args == "profile temporary":
@@ -105,7 +104,14 @@ class WebCLI(SessionCLI):
             self.web.select_profile(args.removeprefix("profile ").strip())
         elif not self.web.enabled:
             raise AssistenteError("Habilite a internet com /web on.")
-        elif args in {"show", "hide", "start", "inspect", "elements", "back", "forward", "reload", "screenshot"} or args.startswith(("open ", "search ")):
+        elif args in {"show", "hide", "start"}:
+            require_allowed(self.agent.permissions.check("navegador", {"action": args}))
+            self.web.begin(args, self.model())
+            try:
+                display(self.web.browse(args))
+            finally:
+                self.web.finish({})
+        elif args in {"diagnostics", "inspect", "elements", "back", "forward", "reload", "screenshot"} or args.startswith(("open ", "search ")):
             action, _, value = args.partition(" ")
             name = "navegador"
             if action == "open":
@@ -116,18 +122,22 @@ class WebCLI(SessionCLI):
                 name, arguments = "analisar_pagina_visual", {"action": "capture"}
             else:
                 arguments = {"action": "inspect" if action == "elements" else action}
-            if action in {"show", "hide"} and browser.headless != (action == "hide") and browser.status()["ativo"]:
-                raise AssistenteError("Feche o navegador controlado com /browser close antes de trocar o modo.")
-            self.web.begin(args, self.model())
-            try:
-                result = self.agent.registry.execute(name, arguments, self.agent.selection.extra, self.agent.permissions)
-                self.web.operational.begin("navegador", action, [])
-                self.web.operational.record(name, result)
-                if browser.profile:
-                    display({"estado": browser.status(), "etapa": result.get("etapa")})
-                else:
-                    display(result)
-            finally:
-                self.web.finish({})
+            self.browser_tool(name, arguments, args)
         else:
             raise AssistenteError("Use /help para consultar os comandos.")
+
+    def browser_tool(self, name, arguments, command=""):
+        self.web.begin(command, self.model())
+        try:
+            result = self.agent.registry.execute(name, arguments, self.agent.selection.extra, self.agent.permissions)
+            action = arguments["action"]
+            if action not in {"current", "tabs", "diagnostics"}:
+                self.web.operational.begin("navegador", action, [])
+                self.web.operational.record(name, result)
+            browser = self.web.browser
+            if browser.profile and action not in {"current", "tabs", "diagnostics"}:
+                display({"estado": browser.status(), "etapa": result.get("etapa")})
+            else:
+                display(result)
+        finally:
+            self.web.finish({})

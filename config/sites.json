@@ -18,13 +18,7 @@
     "search": [
       "/w/index.php",
       "search"
-    ],
-    "fixed_query": {
-      "fulltext": "1"
-    },
-    "form_fields": {
-      "title": "Especial:Pesquisar"
-    }
+    ]
   },
   "python": {
     "aliases": [
@@ -35,10 +29,7 @@
     "search": [
       "/search/",
       "q"
-    ],
-    "optional_fields": {
-      "submit": ""
-    }
+    ]
   },
   "github": {
     "aliases": [

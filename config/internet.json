@@ -16,7 +16,13 @@
   "max_download_bytes": 16000000,
   "max_response_bytes": 2000000,
   "browser_engine": "chromium",
-  "headless": true,
+  "headless": false,
+  "browser_channel": "chrome",
+  "browser_viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "browser_locale": "pt-BR",
   "browser_binaries": "data/playwright",
   "downloads": "data/downloads",
   "reports": "data/reports",

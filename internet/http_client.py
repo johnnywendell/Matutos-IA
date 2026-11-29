@@ -7,7 +7,7 @@ from time import monotonic
 from urllib.parse import quote, urljoin
 
 from core.exceptions import ToolError
-from .security import canonical
+from .security import NetworkError, canonical
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class HTTPClient:
         self.policy, self.timeout, self.max_bytes = policy, timeout, max_bytes
 
     @contextmanager
-    def open(self, url, *, timeout=None, limit=None, accept=None, redirect_guard=None):
+    def open(self, url, *, timeout=None, limit=None, accept=None):
         deadline = monotonic() + min(self.timeout, timeout if timeout is not None else self.timeout)
         limit = self.max_bytes if limit is None else limit
         current = canonical(url)
@@ -32,7 +32,7 @@ class HTTPClient:
             p, host, port, addresses = self.policy.target(current)
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise ToolError("Tempo de rede excedido.")
+                raise NetworkError("Tempo de rede excedido.", "prazo_http", "timeout")
             kind = http.client.HTTPSConnection if p.scheme == "https" else http.client.HTTPConnection
             conn = kind(host, port, timeout=remaining)
             # O socket usa o endereço validado. HTTPS mantém hostname, SNI e verificação do certificado.
@@ -51,8 +51,6 @@ class HTTPClient:
                             if not location:
                                 raise ToolError("Redirecionamento HTTP sem destino.")
                             current = canonical(urljoin(current, location))
-                            if redirect_guard and not redirect_guard(current):
-                                raise ToolError("Redirecionamento fora do destino confirmado.")
                             continue
                         if reply.status != 200:
                             raise ToolError(f"Leitura interrompida por HTTP {reply.status}.")
@@ -60,11 +58,12 @@ class HTTPClient:
                             raise ToolError("Codificação de transferência não suportada.")
                         declared = reply.getheader("Content-Length", "")
                         if declared.isdecimal() and (len(declared) > 12 or int(declared) > limit):
-                            raise ToolError("Resposta excede o limite configurado.")
+                            raise NetworkError("Resposta excede o limite configurado.", "limite_de_bytes")
                         yield current, reply.headers, self._chunks(reply, limit, deadline, sock)
                         return
             except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
-                raise ToolError("Falha ou timeout na leitura HTTP pública.") from exc
+                category = "timeout" if isinstance(exc, TimeoutError) else "falha_transporte"
+                raise NetworkError("Falha ou timeout na leitura HTTP pública.", "conexao_ou_leitura", category) from exc
         raise ToolError("Limite de redirecionamentos atingido.")
 
     @staticmethod
@@ -73,7 +72,7 @@ class HTTPClient:
         while True:
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise ToolError("Tempo de leitura HTTP excedido.")
+                raise NetworkError("Tempo de leitura HTTP excedido.", "prazo_http", "timeout")
             if sock is not None:
                 try:
                     sock.settimeout(remaining)
@@ -87,7 +86,7 @@ class HTTPClient:
                 return
             total += len(part)
             if total > limit:
-                raise ToolError("Resposta excede o limite configurado.")
+                raise NetworkError("Resposta excede o limite configurado.", "limite_de_bytes")
             yield part
 
     def get(self, url, **options):

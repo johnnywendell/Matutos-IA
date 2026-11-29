@@ -25,8 +25,14 @@ Download automático requer pedido explícito, destino dedicado e sessão persis
 | --- | --- | --- |
 | `browser.click_navigation` | `allow` | Link de documentação reconhecido e sem parâmetros em contexto descartável |
 | `browser.fill_search` | `allow` | Termo público ligado ao pedido e campo de pesquisa reconhecido |
-| `browser.submit_search` | `allow` | Formulário GET reconhecido ou template local de pesquisa |
+| `browser.submit_search` | `allow` | Envio pelo controle real de um formulário GET reconhecido |
 | `browser.fill_form` | `ask` | Preenchimento de formulário fora das regras públicas |
 | `browser.submit_form` | `ask` | Envio de formulário fora das regras públicas e permitido pelo transporte |
 
 As políticas configuradas podem restringir cada operação. Perfis persistentes ficam fora da autorização automática de pesquisa. Envio por formulário reconhecido fica restrito ao destino e aos parâmetros revisados. Formulários de escrita, campos protegidos e uploads seguem os bloqueios do navegador.
+
+O diagnóstico de rede e a inspeção usam `browser.inspect_page`. Quando um botão abre a interface de pesquisa, ele passa pela mesma autorização de clique que qualquer outro controle. Formulários GET fora do catálogo exigem confirmação para preenchimento ou envio conforme a operação. Uma recusa encerra a sequência de recuperação. A administração da instância e dos perfis fica na CLI.
+
+`interagir_pagina` concentra a autorização de cliques. Links documentais da própria origem que atendem à regra de leitura pública usam `browser.click_navigation`. Outros cliques passam pela revisão de controle e destino. A abertura de uma referência explícita ou de uma fonte continua disponível pela ferramenta de navegação.
+
+Com transporte nativo, as permissões controlam as operações das ferramentas. A página e o navegador gerenciam as conexões internas. O envio por controle JavaScript exige confirmação e o resultado permanece pendente até a consulta e os resultados serem verificados. [Política de rede](SECURITY.md)

@@ -67,7 +67,7 @@ class CLI:
             self.alias = alias
 
     def run(self) -> None:
-        print("Assistente IA 0.3.2 ·", self.models[self.alias].name, "· /help")
+        print("Assistente IA 0.3.6 ·", self.models[self.alias].name, "· /help")
         while True:
             try:
                 message = input("\nVocê › ").strip()

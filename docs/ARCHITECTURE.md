@@ -22,7 +22,7 @@
 
 ## Internet
 
-`WebService` coordena o orçamento do turno, pesquisa, fontes, leitor, navegador, downloads, visão e exportação. Os adaptadores de pesquisa e a rede HTTP são independentes. O navegador usa a mesma política de rede para solicitações interceptadas. O `ElementRegistry` mantém referências temporárias a elementos inspecionados e verifica novamente antes de executar.
+`WebService` coordena o orçamento do turno, pesquisa, fontes, leitor, navegador, downloads, visão e exportação. Os adaptadores de pesquisa e a rede HTTP são independentes. O navegador consulta a política de destinos para operações explícitas das ferramentas. O `ElementRegistry` mantém referências temporárias a elementos inspecionados e verifica novamente antes de executar.
 
 `WebSelection` acrescenta as capacidades autorizadas ao perfil conforme o turno. O Agent Loop preserva o registro de chamadas e mantém as ferramentas locais ao selecionar capacidades web. A migração 2 armazena referências públicas, downloads e métricas operacionais por sessão com as mesmas chaves de escopo do SQLite. Capturas visuais seguem um caminho em memória, em requisição auxiliar sem ferramentas.
 
@@ -35,3 +35,9 @@ As políticas configuradas, o perfil, os mínimos obrigatórios e a avaliação 
 ## Contexto operacional em 0.3.2
 
 `WebService` sincroniza o estado da sessão e o navegador real. `WebSelection` identifica intenções e prepara as etapas frequentes. O `Agent` executa essas etapas pelo mesmo registro, autorização, diário e limites do loop de modelo. O contexto operacional é pequeno e pode acompanhar turnos públicos sem incluir histórico ou memórias. [Contexto operacional](OPERATIONAL_CONTEXT.md)
+
+## Navegação nativa em 0.3.6
+
+`browser/service.py` controla abas, contextos, locators, navegação, interação e captura via Playwright. `browser/elements.py` reúne a projeção de controles e suas referências revalidadas. O serviço valida destinos explícitos com a política de rede, sem usar o cliente HTTP para transportar conteúdo do navegador.
+
+A pesquisa pública e o leitor HTTP continuam independentes do navegador. CLI e agente compartilham o registro, as políticas e o serviço. O Chromium processa suas conexões nativas e mantém o armazenamento no contexto escolhido. A opção local de aceite e os limites estão no guia de [segurança](SECURITY.md).

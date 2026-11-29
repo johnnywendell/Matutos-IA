@@ -45,4 +45,8 @@ POLICY_REAL=1 venv/bin/python -m unittest discover -s tests -p test_research_rea
 
 ## Pesquisa em um site
 
-Pedidos de pesquisa por elementos de uma página usam a aba e o formulário do Playwright. Quando a interação não é exigida, aliases e templates em `config/sites.json` podem resolver o site e a consulta. Para sites fora do catálogo, a descoberta pode usar os provedores e recuperar a URL a partir de uma fonte. URLs seguem a política de rede existente. [Contexto operacional](OPERATIONAL_CONTEXT.md)
+Pedidos de pesquisa numa página usam o controle real do Playwright. Aliases em `config/sites.json` resolvem endereços e os campos configurados delimitam a autorização automática. Para sites fora do catálogo, a descoberta pode usar os provedores e recuperar a URL a partir de uma fonte. URLs seguem a política de rede existente. [Contexto operacional](OPERATIONAL_CONTEXT.md)
+
+A abertura no navegador aceita aliases, domínios explícitos sem esquema, URLs HTTP(S) e IDs de fonte. HTTPS é acrescentado aos domínios. A ferramenta valida DNS, endereço e porta dos destinos explicitamente solicitados.
+
+A navegação usa conexões nativas do navegador. O leitor HTTP e os downloads continuam usando o cliente com fixação de IP e validação de redirecionamentos. [Política e aceite](BROWSER.md)

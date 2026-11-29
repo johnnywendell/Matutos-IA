@@ -8,12 +8,22 @@ from core.exceptions import ToolError
 SENSITIVE = re.compile(r"token|secret|password|senha|cookie|session|credential|signature|(?:^|_)key$|^auth|^code$", re.I)
 
 
+class NetworkError(ToolError):
+    def __init__(self, message, reason, category="bloqueado"):
+        super().__init__(message)
+        self.network_reason, self.network_category = reason, category
+
+
 def url_parts(url):
     if not isinstance(url, str) or len(url) > 2048 or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url:
-        raise ToolError("URL da internet inválida.")
+        raise NetworkError("URL da internet inválida.", "url_malformada")
     try:
         p = urlsplit(url)
-        if p.scheme not in {"http", "https"} or not p.hostname or p.username is not None or p.port == 0 or p.netloc.endswith(":"):
+        if p.scheme and p.scheme not in {"http", "https"}:
+            raise NetworkError("Protocolo da URL proibido.", "protocolo_proibido")
+        if p.username is not None:
+            raise NetworkError("URL com credenciais embutidas.", "credenciais_na_url")
+        if not p.scheme or not p.hostname or p.port == 0 or p.netloc.endswith(":"):
             raise ValueError
         host = p.hostname.rstrip(".").encode("idna").decode().lower()
         if "%" in host:
@@ -26,12 +36,12 @@ def url_parts(url):
         if re.search(r"%(?![0-9a-fA-F]{2})", url):
             raise ValueError
         if any(SENSITIVE.search(key) for key, _ in parse_qsl(p.query, max_num_fields=50)):
-            raise ToolError("URL com parâmetro potencialmente confidencial.")
+            raise NetworkError("URL com parâmetro potencialmente confidencial.", "parametro_sensivel")
         if p.fragment and ("=" in p.fragment or "?" in p.fragment):
-            raise ToolError("Fragmento potencialmente confidencial.")
+            raise NetworkError("Fragmento potencialmente confidencial.", "fragmento_sensivel")
         return p, host, p.port or (443 if p.scheme == "https" else 80)
     except (ValueError, UnicodeError) as exc:
-        raise ToolError("URL da internet inválida.") from exc
+        raise NetworkError("URL da internet inválida.", "url_malformada") from exc
 
 
 def canonical(url, *, fragments=False):
@@ -57,15 +67,15 @@ class NetworkPolicy:
         p, host, port = url_parts(url)
         allowed = (p.scheme, host, port) in self.local
         if not allowed and ("." not in host and ":" not in host or host.endswith((".localhost", ".local", ".internal"))):
-            raise ToolError("Destino de rede interno bloqueado.")
+            raise NetworkError("Destino de rede interno bloqueado.", "destino_interno")
         if not allowed and port != (443 if p.scheme == "https" else 80):
-            raise ToolError("Porta pública fora da política.")
+            raise NetworkError("Porta pública fora da política.", "porta_fora_da_politica")
         try:
             addresses = tuple(dict.fromkeys(row[4][0] for row in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
         except OSError as exc:
-            raise ToolError("Não foi possível resolver o domínio.") from exc
+            raise NetworkError("Não foi possível resolver o domínio.", "resolucao_dns", "falha_transporte") from exc
         if not addresses or (not allowed and any(not self._public(address) for address in addresses)):
-            raise ToolError("Destino de rede interno ou reservado bloqueado.")
+            raise NetworkError("Destino de rede interno ou reservado bloqueado.", "destino_interno_ou_reservado")
         return p, host, port, addresses
 
     @staticmethod
@@ -85,3 +95,28 @@ def public_record(url):
     if len(p.path) > 400 or any(len(segment) > 96 for segment in p.path.split("/")):
         return urlunsplit((p.scheme, p.netloc, "/", "", ""))
     return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+
+
+WEB_REFERENCE = re.compile(
+    r"(?<![\w.@/:=-])(?:https?://[^\s<>\])\"']+|"
+    r"(?:[\w-]+\.)+[^\W\d_]{2,63}(?::\d+)?(?:[/?#][^\s<>\])\"']*)?)(?![\w@-])", re.I)
+
+
+def normalize_web_url(reference):
+    if not isinstance(reference, str):
+        raise ToolError("Informe um endereço público.")
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", reference, re.I):
+        if not WEB_REFERENCE.fullmatch(reference):
+            raise ToolError("Informe um domínio público ou uma URL HTTP(S).")
+        reference = "https://" + reference
+    return canonical(reference, fragments=True)
+
+
+def web_references(text):
+    candidates = set()
+    for match in WEB_REFERENCE.finditer(text):
+        try:
+            candidates.add(normalize_web_url(match[0].rstrip(".,;!?")))
+        except ToolError:
+            continue
+    return candidates

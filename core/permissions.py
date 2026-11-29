@@ -53,10 +53,8 @@ def operation(name, args):
         return SEARCH.get(args.get("mode", "web"), SEARCH["web"])
     if name == "navegador":
         action = args.get("action")
-        if action in {"inspect", "find", "tables", "tabs"}:
+        if action in {"inspect", "find", "tables", "tabs", "current", "diagnostics"}:
             return "browser.inspect_page"
-        if action == "follow":
-            return "browser.click_navigation"
     if name == "interagir_pagina":
         if args.get("action") == "fill":
             return "browser.fill_form"

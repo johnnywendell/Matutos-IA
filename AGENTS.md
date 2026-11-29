@@ -54,6 +54,15 @@ Não afirme possuir uma capacidade quando a ferramenta correspondente não estiv
 - Valide alterações antes de declarar sucesso.
 - Não realize refatorações desnecessárias.
 
+## Método de desenvolvimento
+
+- Prefira a solução funcional mais simples. Use bibliotecas consolidadas para suas responsabilidades e valide o comportamento isoladamente antes de integrar.
+- Use ferramentas genéricas, composição e interfaces pequenas. Justifique novas camadas por uma necessidade funcional ou de segurança.
+- Remova implementações substituídas. Evite mecanismos duplicados e regras para frases, sites ou testes específicos.
+- Centralize segurança e permissões. Preserve as garantias de rede e ação ao simplificar a integração.
+- Mantenha configurações simples, documentadas e validadas. Preserve ajustes do operador.
+- Verifique o comportamento em tarefas reais, com fixtures separadas de integrações públicas. Preserve o estilo horizontal e o escopo da mudança.
+
 ## Registro de atividades
 
 Registre tarefas realizadas no arquivo ~/assistente-ia/logs/ACTIVITY_LOG.md.
@@ -78,7 +87,7 @@ Respeite os limites das ferramentas e as permissões configuradas.
 
 - Use `venv/bin/python main.py` no ambiente virtual existente deste projeto.
 - Valide com `venv/bin/python -m unittest discover -s tests -v`.
-- Use `config/settings.json`, `config/models.json` e `agents/personal/` para configurações e instruções do runtime. O arquivo `config/opencode.json` é legado.
+- Use `config/settings.json`, `config/models.json` e `agents/personal/` para configurações e instruções do runtime.
 - Atualize o changelog ao registrar mudanças por versão. Consulte `docs/SECURITY.md` antes de ampliar as ferramentas ou permissões.
 
 - Use os guias de internet e navegador para testar recursos web. Preserve a política de rede e restrinja testes a dados públicos ou fixtures autorizadas.
@@ -86,3 +95,7 @@ Respeite os limites das ferramentas e as permissões configuradas.
 - Use `config/permissions.json` para autonomia e preserve os ajustes do operador em `config/models.json`. Valide novos fluxos com respostas finais e referências de fontes efetivamente lidas.
 
 - Para navegação contínua, preserve o estado do Playwright na sessão e valide cada etapa com evidência da ferramenta. Use fixtures e o guia de [contexto operacional](docs/OPERATIONAL_CONTEXT.md).
+
+- Para diagnosticar renderização, compare o navegador isolado e o Harness com o mesmo viewport, locale e modo. Verifique os controles e a captura junto aos eventos de `/browser diagnostics`. Use apenas páginas públicas ou fixtures autorizadas.
+
+- No navegador convencional, valide os destinos solicitados pelas ferramentas e mantenha permissões de ação. O transporte nativo exige aceite do operador e permite conexões iniciadas pelas páginas, inclusive tentativas de acessar serviços internos. O leitor HTTP mantém sua política independente.

@@ -3,6 +3,8 @@ import logging
 from collections.abc import Callable
 from time import monotonic
 
+from browser.elements import SearchControlMissing, StaleElementError
+
 from .context import Context, size
 from .exceptions import AssistenteError, ContextError, ToolError
 from .ollama_client import ChatResponse, Model, OllamaClient
@@ -109,6 +111,9 @@ class Agent:
                 or self.selection.finished_research):
             definitions = []
         messages, definitions = self._fit(active, definitions, model, results)
+        if not definitions and allowed and self.selection and monotonic() < self.selection.web.deadline and self.selection.browser_task and iteration < self.max_iterations:
+            core_browser = allowed & {"navegador", "interagir_pagina", "pesquisar_no_site", "capacidades_web"}
+            messages, definitions = self._fit(active, self.registry.definitions(core_browser), model, results)
         allowed = frozenset(item["function"]["name"] for item in definitions)
         self.context.task["chamadas_ollama"] += 1
         inference = monotonic()
@@ -184,6 +189,7 @@ class Agent:
                 if iteration == self.max_iterations:
                     raise AssistenteError("Limite de iterações de ferramentas atingido.")
                 active.extend([message, *placeholder])
+                browser_stop_reason = None
                 for index, (call, slot) in enumerate(zip(calls, placeholder), position + 1):
                     function = call["function"]
                     name = function["name"]
@@ -196,20 +202,24 @@ class Agent:
                         return decision
 
                     tool_start = monotonic()
-                    result = self._execute(name, function["arguments"], seen, before_run if journal else None, allowed)
+                    result = ({"ok": False, "erro": "Operação interrompida após recusa ou efeito desconhecido."} if browser_stop_reason else
+                              self._execute(name, function["arguments"], seen, before_run if journal else None, allowed))
+                    if (not browser_stop_reason and self.selection and self.selection.browser_task and result.get("ok") is False
+                            and any(word in result.get("erro", "").casefold() for word in ("recusada", "proibida", "desconhecido"))):
+                        browser_stop_reason = result["erro"]
                     if journal:
                         journal.result(index, result, monotonic() - tool_start)
                     self.notify(name, result)
                     if self.selection and name in {"consultar_memorias", "pesquisar_historico", "executar_comando", "obter_informacoes_sistema"} and result.get("ok") is not False:
                         self.selection.web.public_scope = False
                     if self.selection:
-                        self.selection.after(name, result)
+                        self.selection.after(name, result, function["arguments"])
                         if planned:
-                            if self.selection.retry_stale(result, seen):
+                            if self.selection.recover_browser(result):
                                 self.context.task["recuperacoes"] += 1
                             else:
                                 self.selection.advance(result)
-                    if name == "analisar_pagina_visual" and result.get("analise"):
+                    if name == "analisar_pagina_visual" and (result.get("analise") or result.get("pista_visual")):
                         self.context.task["visao"] = {"modelo": result["modelo"], "chamadas_ollama": 1, **result.get("metricas", {})}
                     self.context.task["chamadas_ferramentas"] = self.context.task.get("chamadas_ferramentas", 0) + 1
                     results[index] = result
@@ -220,6 +230,14 @@ class Agent:
                     stats["projecao_inicial"] += size(slot["content"])
                     if json.loads(slot["content"]).get("_compactado"):
                         self.context.task["compactados"] += 1
+                if browser_stop_reason and not planned:
+                    final = {"role": "assistant", "content": self.selection.with_transition(
+                        "A operação foi interrompida. " + browser_stop_reason)}
+                    active.append(final)
+                    if journal:
+                        journal.close("failed", final)
+                    self.context.save([{key: value for key, value in item.items() if key != "thinking"} for item in active])
+                    return final["content"]
         except ContextError:
             if self.selection and self.selection.web.sources.used:
                 content = self.selection.web.sources.verify("O contexto restante não comportou a síntese completa. Estas fontes foram consultadas.")
@@ -245,6 +263,14 @@ class Agent:
         self.notify(name, None)
         key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
         try:
+            read_browser = (self.selection and (name == "navegador" and args.get("action") in
+                            {"inspect", "find", "tabs", "tables", "current", "diagnostics"}
+                            or name == "pesquisar_no_site" and args.get("action") == "locate"))
+            if read_browser:
+                browser = self.selection.web.browser
+                key = (*key, browser.current, browser.elements.generation)
+                if key in seen:
+                    key = (*key, "segunda_leitura")
             if key in seen:
                 raise ToolError("Chamada repetida neste turno. Use o resultado anterior.")
             seen.add(key)
@@ -254,6 +280,14 @@ class Agent:
         except ToolError as exc:
             logger.info("chamada rejeitada tipo=%s", type(exc).__name__)
             result = {"ok": False, "erro": str(exc)}
+            retry = ("campo_ausente", key)
+            if isinstance(exc, SearchControlMissing):
+                result["recuperacao"] = "localizar_campo"
+                if retry not in seen:
+                    seen.add(retry)
+                    seen.discard(key)
+            if isinstance(exc, StaleElementError):
+                result["recuperacao"] = "reinspecionar"
         except (ValueError, TypeError, RecursionError):
             result = {"ok": False, "erro": "Resultado não pôde ser serializado."}
         return result

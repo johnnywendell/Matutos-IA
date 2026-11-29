@@ -2,8 +2,8 @@ import json
 
 from .context import size
 
-IDENTITY = {"id", "url", "titulo", "estado", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento"}
-ELEMENT = {"id", "href", "tag", "tipo", "role", "label", "placeholder", "name", "html_id", "form_action", "form_method", "disabled"}
+IDENTITY = {"id", "url", "titulo", "estado", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida"}
+ELEMENT = {"id", "href", "tag", "tipo", "role", "label", "placeholder", "name", "html_id", "form_action", "form_method", "disabled", "editavel"}
 EXACT = {"id", "href", "url", "form_action", "campo"}
 DETAIL = {"texto", "trecho", "descricao", "analise", "stdout", "stderr"}
 KEYS = {"fonte", "fontes", "fontes_extraidas", "resultados", "linhas", "elementos", "paginas"}

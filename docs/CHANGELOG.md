@@ -1,4 +1,27 @@
 # Changelog
+## 0.3.6
+
+- Substituído o gerenciador de navegador por BrowserService sobre Playwright nativo. Removidos o adaptador de respostas e o rastreamento do transporte anterior.
+- Aceite explícito de rede nativa por instalação, contexto descartável e validação dos destinos pedidos pelas ferramentas.
+- Busca pelo controle real com preenchimento verificado, revisão de formulários e verificação de evidência após a navegação.
+
+## 0.3.5
+
+- Pesquisa no navegador usa controles reais e seleção genérica de resultados. Removidos o caminho por template de URL e o roteiro dedicado ao tutorial Python.org.
+- Inspeção, CLI e agente usam o mesmo registro de ferramentas. Histórico detalhado de rede agora começa sob demanda.
+- Transporte restritivo consolidado como único backend ativo. Testes isolados medem o navegador nativo e documentam os requisitos para adoção.
+
+## 0.3.4
+
+- Transporte restritivo de navegador encapsulado, seleção de transporte pelo operador e diagnóstico de bloqueios por motivo.
+- Classificação comum a inspeção e pesquisa, referências válidas após novas leituras e reinspeção limitada por documento.
+- Continuidade do objetivo de busca, recuperação por ferramentas e pista visual estruturada para validação no DOM.
+## 0.3.3
+
+- Renderização adaptativa e tráfego público auxiliar com limites próprios e diagnóstico sanitizado por página.
+- Domínios sem esquema, locators semânticos, referências verificáveis e pesquisa GET pelo formulário real.
+- Recuperação híbrida com inspeção orientada, clique autorizado, inferência e visão local.
+- Comandos de diagnóstico, configurações de navegador e testes Chromium de política e renderização.
 
 ## 0.3.2
 

@@ -78,3 +78,33 @@
 
 - Arquivos criados — `core/operational_context.py`, `config/sites.json`, `docs/OPERATIONAL_CONTEXT.md` e `tests/test_operational_context.py`.
 - Arquivos alterados — `core/agent.py`, `core/context.py`, `core/permissions.py`, `core/results.py`, `browser/elements.py`, `browser/manager.py`, `internet/service.py`, `internet/documents.py`, `tools/web.py`, `interfaces/cli.py`, `interfaces/web_cli.py`, `agents/personal/config.json`, `agents/personal/system_prompt.md`, `config/permissions.json`, `pyproject.toml`, `AGENTS.md`, `README.md`, este registro e os guias de arquitetura, navegador, internet, permissões, segurança, roadmap e changelog em `docs/`.
+
+## 2026-11-29 — MVP 0.3.3 de navegação e renderização
+
+- Objetivo — reproduzir a diferença entre Playwright isolado e Harness, corrigir a renderização e validar navegação e recuperação genéricas.
+- Ações — comparados seis sites públicos em Chromium headed com capturas, contagens e tempos. Reproduzidos o teto de 36 requisições, o encerramento em DOMContentLoaded e a exclusão de recursos durante uma pesquisa. O transporte também confirmou que o script principal do YouTube excedia o teto de resposta. Implementados diagnóstico por aba, espera adaptativa, normalização de domínios, inspeção semântica e recuperação com confirmação.
+- Resultado — a barra do YouTube voltou a renderizar e as buscas por formulário apresentaram títulos de vídeos. O Google recuperou a caixa de busca, e PyPI funcionou fora do catálogo. Os dois modelos foram usados para consultas públicas e a visão local analisou capturas. Um PDF público foi baixado para uma sessão isolada, verificado por SHA-256 e relido com fonte.
+- Pendências — o Google tentou acrescentar um parâmetro fora da consulta autorizada, o teste público recusou o clique de abertura do GitHub, e a coluna lateral do YouTube permaneceu ausente na captura do Harness. A fixture confirmou a recuperação após clique autorizado. Chrome e Firefox não foram usados na validação.
+- Validação — 74 testes passaram na suíte padrão e 82 com Chromium. Na suíte pública, DDGS passou em uma rodada e retornou vazio em outra. A inspeção por inferência de PyPI foi verificada com ambos os modelos, e o pico total observado foi de 8.691 MiB no 9b e 10.888 MiB no 14b.
+
+## 2026-11-29 — MVP 0.3.4 de transporte e recuperação
+
+- Objetivo — corrigir classificação, continuidade, referências e recuperação do navegador.
+- Ações — reproduzidos o filtro que separava textarea de acionadores, a perda de IDs em inspeção e o bloqueio de leituras repetidas. Encapsulado o transporte restritivo. Classificação compartilhada, reinspeção por documento, contexto de busca e pista visual estruturada foram validados com fixtures e sites públicos.
+- Resultado — 77 testes passaram na suíte padrão, 89 com Chromium e quatro na integração pública dedicada. YouTube e GitHub tiveram pesquisas verificadas. A recusa no GitHub interrompeu o fluxo. Debian e RFC Editor passaram em navegação e rolagem. Ambos os modelos executaram inspeção semântica, e o modelo visual configurado localizou a caixa do Google.
+- Pendências — a consulta pública do Google ficou sem resultados confirmados após preencher o valor exato. O transporte nativo foi usado apenas no Playwright isolado. A integração desse transporte depende de mediação efetiva de rede. DDGS apresentou oscilação.
+
+## 2026-11-29 — MVP 0.3.5 de simplificação arquitetural
+
+- Objetivo — consolidar pesquisa pública, leitura HTTP e navegação e remover os caminhos duplicados acumulados.
+- Ações — ponto de recuperação privado com revisão Git, patch, arquivos de código locais e SHA-256. Comparação do Chromium nativo isolado com as duas revisões do Harness. Removidos busca por URL montada, roteiro dedicado ao tutorial Python.org, redirecionamento especial da Wikipédia e retry por marcadores de link. CLI e agente passaram a compartilhar situação e abas pelo registro. O histórico detalhado de rede ficou sob demanda.
+- Resultado — pesquisa e abertura de repositório verificadas no GitHub. Busca, títulos e troca de termo verificadas no YouTube. IANA e Debian tiveram clique e leitura genéricos. Continuidade após consulta de RAM, inspeção com os dois perfis e download e leitura de PDF público foram verificados.
+- Pendências — Google ainda não retornou resultados verificáveis após o envio. O YouTube chegou à URL do vídeo com título anterior e ficou parcial. A adoção autônoma do transporte nativo depende de confinamento de saída com política efetiva de destinos.
+- Validação — 76 testes passaram na suíte padrão, 89 com Chromium e 93 com Chromium e rede pública. O teste visual local passou e pip check não encontrou dependências quebradas.
+
+## 2026-11-29 — MVP 0.3.6 de navegação nativa
+
+- Objetivo — substituir o navegador restritivo por Playwright nativo e manter a política das ações explícitas.
+- Ações — preservada a árvore de trabalho em ponto de recuperação privado e verificado. Retirados o gerenciador anterior, adaptador de respostas, rastreador e opções exclusivas do transporte antigo. Chrome visível foi habilitado com aceite da instalação e perfil descartável. As fixtures passaram a usar servidores HTTP reais em loopback.
+- Resultado — YouTube e GitHub tiveram pesquisas e aberturas verificadas. IETF, W3C e GNU tiveram cliques e leitura confirmados. A recusa, o bloqueio direto de destinos, a continuidade após consulta de RAM e o download e releitura de PDF foram verificados. Ambos os perfis executaram inspeção semântica. Pip check passou.
+- Pendências — a busca do Google chegou à verificação do site também observada na comparação nativa. Firefox não foi validado. O aceite do modo nativo cobre a ausência de isolamento completo das conexões iniciadas pela página.

@@ -2,11 +2,11 @@ import json
 import os
 import unittest
 from types import SimpleNamespace
-from contextlib import contextmanager
-from email.message import Message
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
+
+from browser_fixture import serve
 
 from core.agent import Agent
 from core.context import Context
@@ -26,8 +26,10 @@ class OperationalFixture(unittest.TestCase):
     def setUp(self):
         self.permissions = Permissions({}, Mock(return_value=False), ROOT / "config/permissions.json")
         self.client = Mock()
-        self.web = WebService(read_config("config/internet.json"), ROOT, self.client, {"9b": MODEL}, None,
+        self.web = WebService({**read_config("config/internet.json"), "accept_native_network_risk": True}, ROOT, self.client, {"9b": MODEL}, None,
                               self.permissions, temporary=True)
+        self.web.browser.headless = True
+        self.web.browser.channel = None
         self.registry = ToolRegistry()
         tools = tools_for(self.web, Mock())
         self.selection = WebSelection(self.web, self.registry, {"abrir_site", "obter_informacoes_sistema", "consultar_memorias"},
@@ -38,6 +40,12 @@ class OperationalFixture(unittest.TestCase):
                            self.selection.extra, 10, lambda *_: None)
         self.agent.selection = self.selection
         self.addCleanup(self.web.browser.close)
+
+
+    def serve(self, reply):
+        self.origin, self.requests = serve(self, reply)
+        self.web.browser.policy.local.add(("http", "127.0.0.1", int(self.origin.rsplit(":", 1)[1])))
+        return self.origin
 
 
 class OperationalTest(OperationalFixture):
@@ -64,20 +72,6 @@ class OperationalTest(OperationalFixture):
         self.selection.after("pesquisar_aprofundado", {"suficiente": True})
         self.assertFalse(self.selection.finished_research)
         self.assertIn("navegador", self.selection.enabled_tools())
-
-    def test_failed_reference_reinspects_once_before_declaring_failure(self):
-        self.selection.begin("Use o navegador controlado para acessar https://www.python.org/ e navegar ao tutorial oficial.", MODEL)
-        state = self.web.operational
-        state.pending[:] = [("navegador", {"action": "follow", "element": "@docs"}, "abrir documentação")]
-        self.web.browser.current = SimpleNamespace(url="https://www.python.org/")
-        self.addCleanup(setattr, self.web.browser, "current", None)
-        self.selection.plan_elements["@docs"] = "old"
-        step = ("navegador", {"action": "inspect", "term": "Docs"}, "localizar documentação")
-        self.selection.plan_retry["@docs"] = (self.web.browser.current.url, step)
-        failure = {"ok": False, "erro": "Elemento obsoleto. Inspecione a página novamente."}
-        self.assertTrue(self.selection.retry_stale(failure, set()))
-        self.assertEqual(state.pending.pop(0), step)
-        self.assertFalse(self.selection.retry_stale(failure, set()))
 
     def test_generic_browser_answer_requires_evidence(self):
         self.client.chat.return_value = ChatResponse({"role": "assistant", "content": "Abri o site Exemplo."}, {})
@@ -116,25 +110,20 @@ class OperationalTest(OperationalFixture):
 @unittest.skipUnless(os.environ.get("BROWSER_INTEGRATION") == "1", "Chromium opcional")
 class BrowserOperationalTest(OperationalFixture):
     def fixture(self):
-        @contextmanager
-        def response(url, **_):
-            self.requests.append(url)
-            headers = Message()
-            headers["Content-Type"] = "text/html; charset=utf-8"
+        def response(path):
             html = """<title>Fixture</title><form role=search action=/search/ method=get>
             <label>Search <input type=search name=q></label><button name=submit value=''>Go</button></form>
             <a href=https://docs.python.org/3/>Docs</a>
             <form action=/unknown><input name=other><button>Send</button></form>"""
-            if "/search/?" in url:
+            if path.startswith("/search/?"):
                 html += "<main><h1>Search results</h1><ul><li>Django</li></ul></main>"
-            yield url, headers, iter([html.encode()])
-        self.requests = []
-        self.web.http.open = response
-        self.web.http.policy.target = lambda _: None
+            return "text/html; charset=utf-8", html
+        self.serve(response)
 
     def test_continuity_tab_invalidation(self):
         self.fixture()
-        answer = self.agent.respond("Abra o navegador controlado do assistente no Python.org.", MODEL)
+        self.permissions._confirm.return_value = True
+        answer = self.agent.respond(f"Abra {self.origin}/ no navegador do assistente.", MODEL)
         self.assertIn("Página carregada", answer)
         self.agent.respond("Encontre a barra de pesquisa.", MODEL)
         self.agent.context.clear()
@@ -143,11 +132,11 @@ class BrowserOperationalTest(OperationalFixture):
         page = self.web.browser.current
         field, item = self.web.browser.search_control()
         self.assertEqual(item.handle.input_value(), "Django")
-        self.assertEqual(page.url, "https://www.python.org/")
+        self.assertEqual(page.url, self.origin + "/")
         answer = self.agent.respond("Agora pesquise.", MODEL)
         self.assertIn("Página de resultados verificada", answer)
         self.assertIn("q=Django", page.url)
-        self.assertEqual(self.permissions.counts["solicitacoes"], 0)
+        self.assertEqual(self.permissions.counts["confirmada"], 2)
         self.agent.respond("Volte.", MODEL)
         answer = self.agent.respond("Agora busque FastAPI.", MODEL)
         self.assertIn("q=FastAPI", page.url)
@@ -163,9 +152,10 @@ class BrowserOperationalTest(OperationalFixture):
 
     def test_public_link_and_unknown_form_policy(self):
         self.fixture()
-        self.agent.respond("Abra o navegador controlado do assistente no Python.org.", MODEL)
+        self.agent.respond(f"Abra {self.origin}/ no navegador do assistente.", MODEL)
         browser = self.web.browser
-        for label, expected in (("Send", "recusada"), ("Docs", None)):
+        browser.current.locator("body").evaluate("e => e.insertAdjacentHTML('beforeend', '<a href=/docs>Guia local</a>')")
+        for label, expected in (("Send", "recusada"), ("Docs", "recusada"), ("Guia local", None)):
             self.web.begin("Use a página de teste.", MODEL)
             view = browser.inspect(term=label)
             control = next(item["id"] for item in view["elementos"] if item.get("texto") == label)
@@ -175,49 +165,30 @@ class BrowserOperationalTest(OperationalFixture):
                     self.registry.execute("interagir_pagina", args, self.selection.extra, self.permissions)
             else:
                 result = self.registry.execute("interagir_pagina", args, self.selection.extra, self.permissions)
-                self.assertEqual(result["url"], "https://docs.python.org/3/")
-        self.assertEqual(self.permissions.counts["recusada"], 1)
+                self.assertEqual(result["url"], self.origin + "/docs")
+        self.assertEqual(self.permissions.counts["recusada"], 2)
         self.assertFalse(any("/unknown" in url for url in self.requests))
-
-    def test_search_guard_rejects_extra_query_and_origin(self):
-        browser = self.web.browser
-        browser.search_target = ("https://www.python.org/search/", "q", "Django", {}, {"submit": ""})
-        self.assertTrue(browser._matches_search("https://www.python.org/search/?q=Django&submit="))
-        self.assertTrue(browser._matches_search("https://www.python.org/search/?q=Django"))
-        self.assertFalse(browser._matches_search("https://www.python.org/search/?q=Django&other=private"))
-        self.assertFalse(browser._matches_search("https://example.org/search/?q=Django"))
 
     def test_download_link_source_and_read_last_pdf(self):
         import pymupdf
 
-        self.fixture()
         browser = self.web.browser
-        fixture = self.web.http.open
         with pymupdf.open() as document:
             document.new_page().insert_text((40, 40), "PDF da fixture operacional")
             data = document.tobytes()
+        self.serve(lambda path: ("application/pdf", data) if path == "/fixture.pdf"
+                   else ("text/html", "<title>Fixture</title><p>PDF</p>"))
 
-        @contextmanager
-        def response(url, **kwargs):
-            if url.endswith("/fixture.pdf"):
-                headers = Message()
-                headers["Content-Type"] = "application/pdf"
-                yield url, headers, iter([data])
-            else:
-                with fixture(url, **kwargs) as item:
-                    yield item
-
-        self.web.http.open = response
         self.permissions._confirm = lambda name, args: name == "baixar_arquivo"
         with TemporaryDirectory() as folder:
             self.web.downloads.directory = Path(folder)
-            self.agent.respond("Abra o navegador controlado do assistente no Python.org.", MODEL)
+            self.agent.respond(f"Abra {self.origin}/ no navegador do assistente.", MODEL)
             browser.current.locator("body").evaluate("el => el.insertAdjacentHTML('afterbegin', '<a download href=/fixture.pdf>PDF fixture</a>')")
             link = browser.inspect(term="PDF fixture")["elementos"][0]
             self.web.begin("Baixe o link da página.", MODEL)
             download = self.registry.execute("baixar_arquivo", {"element": link["id"]}, self.selection.extra, self.permissions)
             self.assertTrue((Path(folder) / download["arquivo"]).is_file())
-            source = self.web.sources.register("https://www.python.org/fixture.pdf", state="encontrado")
+            source = self.web.sources.register(self.origin + "/fixture.pdf", state="encontrado")
             download = self.registry.execute("baixar_arquivo", {"reference": source["id"]}, self.selection.extra, self.permissions)
             self.agent.context.clear()
             reply = self.agent.respond("Agora leia o arquivo que você acabou de baixar.", MODEL)
@@ -226,3 +197,135 @@ class BrowserOperationalTest(OperationalFixture):
             reply = self.agent.respond("Agora leia o último arquivo baixado.", MODEL)
             self.assertIn("SHA-256", reply)
             self.assertIn("pendente", reply)
+
+
+class Browser033RoutingTest(OperationalFixture):
+    def test_bare_domain_and_continuation(self):
+        self.selection.begin("Abre youtube.com no navegador do assistente.", MODEL)
+        self.assertEqual(self.selection.next_step()[1]["reference"], "https://youtube.com/")
+        self.assertEqual(self.web.resolve("youtube.com", browser=True), "https://youtube.com/")
+        self.selection.begin("Abra pypi.org/project/Django/?tab=files no navegador do assistente.", MODEL)
+        self.assertEqual(self.web.resolve("pypi.org/project/Django/?tab=files", browser=True),
+                         "https://pypi.org/project/Django/?tab=files")
+        for invalid in ("https://example.org", "ftp://pypi.org", "github", "https://user@pypi.org", "pypi.org/?token=fake"):
+            with self.assertRaises(ToolError):
+                self.web.resolve(invalid, browser=True)
+        self.selection.after("abrir_site", {"ok": True}, {"url": "https://www.youtube.com/"})
+        self.selection.begin("Procure uns vídeos de jogos de estratégia.", MODEL)
+        self.assertEqual(self.selection.next_step()[1]["reference"], "https://www.youtube.com/")
+        self.assertEqual(self.web.operational.pending[-1][0], "pesquisar_no_site")
+        self.selection.begin("Troca a pesquisa para jogos de sobrevivência.", MODEL)
+        self.assertEqual(self.web.operational.pending[-1][1]["term"], "jogos de sobrevivência")
+        self.selection.begin("No navegador do assistente, diga quais controles você vê nessa página.", MODEL)
+        self.assertEqual(self.web.operational.pending, [])
+
+    def test_discovery_is_not_browser_evidence(self):
+        self.selection.begin("Veja o que diz essa página no navegador do assistente.", MODEL)
+        self.selection.after("capacidades_web", {"ok": True, "grupo": "navegador"})
+        self.assertIn("não confirmou", self.selection.verify_browser_answer("Concluído."))
+
+
+@unittest.skipUnless(os.environ.get("BROWSER_INTEGRATION") == "1", "Chromium opcional")
+class Browser033RecoveryTest(OperationalFixture):
+    def test_recovery_reinspects_after_authorized_opener_and_stops_after_denial(self):
+        def response(url):
+            body = ('''<title>Busca</title><button type=button onclick="document.querySelector('form').hidden=false">Abrir pesquisa</button>
+                       <form hidden action=/search><input name=q><input name=language value=pt type=hidden></form>'''
+                    if "/search?" not in url else "<title>Resultados</title><main><h1>Resultados</h1><p>Django</p></main>")
+            return "text/html; charset=utf-8", body
+
+        self.serve(response)
+        request = f"Abra {self.origin}/ no navegador do assistente e pesquise Django usando os elementos da página."
+        reply = self.agent.respond(request, MODEL)
+        self.assertIn("recusada", reply)
+        self.assertFalse(any("/search?" in url for url in self.requests))
+        self.permissions._confirm.return_value = True  # Somente a fixture local simulada.
+        reply = self.agent.respond(request, MODEL)
+        self.assertIn("Página de resultados verificada", reply)
+        self.assertEqual([path for path in self.requests if "/search?" in path], ["/search?q=Django&language=pt"])
+        self.client.chat.assert_not_called()
+
+
+class Browser034PlanningTest(OperationalFixture):
+    def test_extracts_only_term_from_explicit_fill(self):
+        self.selection.begin("Digite na caixa de pesquisa do Google no navegador do assistente o termo construção civil.", MODEL)
+        self.assertEqual(self.web.operational.pending[-1][1], {"action": "fill", "term": "construção civil"})
+
+    def test_reinspection_keys_include_document_and_allow_one_retry(self):
+        self.web.enabled = True
+        self.selection.begin("Inspecione a página no navegador do assistente.", MODEL)
+        original = self.web.browser.browse
+        self.web.browser.browse = Mock(return_value={"etapa": "pagina_inspecionada"})
+        self.addCleanup(setattr, self.web.browser, "browse", original)
+        seen = set()
+        args = {"action": "inspect"}
+        self.assertEqual(self.agent._execute("navegador", args, seen)["etapa"], "pagina_inspecionada")
+        self.assertEqual(self.agent._execute("navegador", args, seen)["etapa"], "pagina_inspecionada")
+        self.assertIn("repetida", self.agent._execute("navegador", args, seen)["erro"])
+        self.web.browser.elements.invalidate()
+        self.assertEqual(self.agent._execute("navegador", args, seen)["etapa"], "pagina_inspecionada")
+
+
+@unittest.skipUnless(os.environ.get("BROWSER_INTEGRATION") == "1", "Chromium opcional")
+class Browser034ReferenceTest(OperationalFixture):
+    def test_textarea_identity_survives_projection_and_invalidates_on_replacement(self):
+        self.serve(lambda _: ("text/html; charset=utf-8", """<title>Fixture</title><form action=/search>
+                   <textarea role=combobox name=q aria-label=Pesquisar></textarea><button>Pesquisar</button></form>"""))
+        browser = self.web.browser
+        view = browser.browse("navigate", url=self.origin + "/")
+        ref = next(item["id"] for item in view["elementos"] if item["tag"] == "textarea")
+        generation = view["geracao"]
+        self.assertTrue(any(item["tag"] == "textarea" for item in browser.inspect(kind="search_controls")["elementos"]))
+        self.assertEqual(browser.inspect(kind="search", role="combobox")["geracao"], generation)
+        browser.elements.get(browser.current, ref)
+        self.web.scope = "temporary"
+        self.selection.begin("Inspecione a página no navegador do assistente.", MODEL)
+        seen = set()
+        args = {"action": "inspect", "kind": "search"}
+        ref = self.agent._execute("navegador", args, seen)["elementos"][0]["id"]
+        browser.current.locator("textarea").evaluate("e => e.replaceWith(e.cloneNode(true))")
+        stale = self.agent._execute("interagir_pagina", {"action": "fill", "element": ref, "value": "Django"}, seen)
+        self.assertEqual(stale["recuperacao"], "reinspecionar")
+        new = self.agent._execute("navegador", args, seen)["elementos"][0]["id"]
+        self.assertNotEqual(new, ref)
+        self.assertEqual(browser.elements.get(browser.current, new).data["tag"], "textarea")
+
+    def test_failed_locate_keeps_search_intent_for_next_turn(self):
+        self.fixture_delayed_search()
+        self.web.browser.browse("navigate", url=self.origin + "/")
+        self.web.scope = "temporary"
+        self.permissions._confirm.return_value = False
+        # A falha termina na recusa do botão, antes de alterar a página.
+        self.assertIn("recusada", self.agent.respond("Ache a caixa de pesquisa.", MODEL))
+        self.assertTrue(self.web.search_context())
+        self.selection.begin("Digite construção civil.", MODEL)
+        self.assertEqual(self.web.operational.pending[-1][1]["term"], "construção civil")
+
+    def fixture_delayed_search(self):
+        self.serve(lambda _: ("text/html", "<title>Fixture</title><button type=button>Open search</button>"))
+
+
+@unittest.skipUnless(os.environ.get("BROWSER_INTEGRATION") == "1", "Chromium opcional")
+class Browser034ScriptedSearchTest(OperationalFixture):
+    def test_scripted_search_needs_confirmation_and_exact_query(self):
+        altered = False
+
+        def response(path):
+            body = ("<main><h1>Resultados</h1><p>Django</p></main>" if "/search?" in path else
+                    '<title>Fixture</title><input role=searchbox aria-label=Search><script>'
+                    "document.querySelector('input').addEventListener('keydown',e=>{if(e.key==='Enter')"
+                    "location.href='/search?q='+encodeURIComponent(" + ("'outro'" if altered else "e.target.value") + ")})</script>")
+            return "text/html; charset=utf-8", body
+        self.serve(response)
+        request = "Pesquise Django usando os elementos da página."
+        def open_page():
+            self.agent.respond(f"Abra {self.origin}/ no navegador do assistente.", MODEL)
+        open_page()
+        self.assertIn("recusada", self.agent.respond(request, MODEL))
+        self.assertFalse(any("/search?" in url for url in self.requests))
+        self.permissions._confirm.return_value = True
+        self.assertIn("Página de resultados verificada", self.agent.respond(request, MODEL))
+        altered = True
+        open_page()
+        self.assertNotIn("Página de resultados verificada", self.agent.respond(request, MODEL))
+        self.assertEqual([path for path in self.requests if "/search?" in path], ["/search?q=Django", "/search?q=outro"])

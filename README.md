@@ -1,4 +1,4 @@
-# Assistente IA 0.3.2
+# Assistente IA 0.3.6
 
 Motor local e reutilizável para agentes Python. O primeiro perfil oferece conversa por terminal, consulta ao sistema, abertura de aplicativos, pastas e sites, e execução confirmada de diagnósticos. A inferência usa a API nativa do Ollama no computador.
 
@@ -20,7 +20,7 @@ Em uma cópia sem ambiente virtual, crie um ambiente com `python -m venv .venv` 
 - `agents/personal/config.json` define as ferramentas expostas e restrições adicionais de autorização. As políticas são `allow`, `ask` e `deny`.
 - `agents/personal/system_prompt.md` contém as instruções do perfil.
 - `config/permissions.json` define autonomia por operação. Use `/permissions reload` após editar. [Guia de permissões](docs/PERMISSIONS.md).
-- `config/opencode.json` pertence à configuração anterior e fica fora do carregamento do Harness.
+- `config/internet.json` define navegador, pesquisa pública e leitura HTTP. Consulte as opções de [motor, canal e perfil](docs/BROWSER.md).
 
 `num_ctx` e `num_predict` configuram o Ollama. `context_budget` é o teto estimado do Harness em bytes. Os ajustes globais em `config/models.json` entram em vigor ao reiniciar a CLI. Sessões retomadas usam o modelo e os overrides registrados. Execute `/model defaults` para limpar os overrides da sessão atual. Use `/context stats` para verificar a janela, a reserva e o orçamento efetivo.
 
@@ -97,3 +97,7 @@ Implemente uma função Python que retorne um dicionário serializável e declar
 Consulte [arquitetura](docs/ARCHITECTURE.md), [segurança](docs/SECURITY.md), [roadmap](docs/ROADMAP.md) e [changelog](docs/CHANGELOG.md).
 
 Abra o navegador controlado com “Abra o navegador controlado do assistente no Python.org”. Em mensagens seguintes, use “Encontre a barra de pesquisa”, “Escreva Django nela” e “Agora pesquise”. Use `/browser state` para conferir a aba e `/task status` para acompanhar as etapas. Consulte o [contexto operacional](docs/OPERATIONAL_CONTEXT.md).
+
+No navegador controlado, use `/browser diagnostics` para conferir o estado de renderização e as contagens de falhas. Endereços públicos como `pypi.org` podem ser usados diretamente. A busca por formulário mantém a mesma aba entre turnos e verifica o controle, a consulta e os resultados. Veja as [opções e o roteiro de validação](docs/BROWSER.md).
+
+A navegação controlada usa Chrome ou outro motor compatível com Playwright, com rede nativa e contexto separado. Instalações novas exigem aceite do operador antes da automação. Consulte o [guia do navegador](docs/BROWSER.md) e os [limites da rede nativa](docs/SECURITY.md).
