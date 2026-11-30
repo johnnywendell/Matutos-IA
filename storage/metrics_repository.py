@@ -11,7 +11,7 @@ class MetricsRepository:
                                  VALUES (?,?,?,'running',?)""", (turn, model, kind, now())).lastrowid
 
     def finish(self, identifier, state, elapsed, data, calls):
-        keys = ("prompt_eval_count", "eval_count", "total_duration", "load_duration", "prompt_eval_duration", "eval_duration")
+        keys = ("prompt_tokens", "output_tokens", "total_ns", "load_ns", "prompt_ns", "generation_ns")
         with self.database.connect(write=True) as db:
             db.execute("""UPDATE model_metrics SET state=?,elapsed=?,prompt_tokens=?,output_tokens=?,total_ns=?,
                           load_ns=?,prompt_ns=?,generation_ns=?,tool_calls=? WHERE id=?""",
@@ -44,7 +44,7 @@ class MetricsRepository:
             for row in db.execute("""SELECT m.model,count(*) AS requests,sum(m.state!='completed') AS request_errors,
                          sum(m.prompt_tokens) AS prompt_tokens,sum(m.output_tokens) AS output_tokens,
                          sum(m.elapsed) AS request_seconds,sum(m.load_ns)/1e9 AS load_seconds,
-                         sum(m.total_ns)/1e9 AS ollama_seconds,
+                         sum(m.total_ns)/1e9 AS provider_seconds,
                          sum(CASE WHEN m.generation_ns>0 THEN m.output_tokens END)*1e9 /
                          sum(CASE WHEN m.output_tokens IS NOT NULL AND m.generation_ns>0 THEN m.generation_ns END) AS tokens_per_second
                          FROM model_metrics m JOIN turns t ON t.id=m.turn_id JOIN sessions s ON s.id=t.session_id

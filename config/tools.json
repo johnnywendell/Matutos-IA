@@ -1,0 +1,17 @@
+{
+  "groups": {
+    "browser": true,
+    "desktop": true,
+    "documents": true,
+    "histórico": true,
+    "memória": true,
+    "sistema": true,
+    "terminal": true,
+    "vision": true,
+    "web_discovery": true,
+    "web_read": true,
+    "web_report": true,
+    "web_search": true
+  },
+  "disabled_tools": []
+}

@@ -11,7 +11,7 @@ from browser_fixture import serve
 from core.agent import Agent
 from core.context import Context
 from core.exceptions import ToolError
-from core.ollama_client import ChatResponse, Model
+from core.inference import ChatResponse, Model
 from core.permissions import Permissions
 from core.results import render
 from core.tool_registry import ToolRegistry

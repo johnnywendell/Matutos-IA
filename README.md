@@ -1,31 +1,27 @@
-# Assistente IA 0.3.6
+# Harness IA 0.4.1
 
-Motor local e reutilizável para agentes Python. O primeiro perfil oferece conversa por terminal, consulta ao sistema, abertura de aplicativos, pastas e sites, e execução confirmada de diagnósticos. A inferência usa a API nativa do Ollama no computador.
+Infraestrutura Python para conectar modelos de IA às capacidades de computadores Linux. O Harness gerencia sessões, contexto, memória e políticas. O perfil pessoal acompanha a instalação e os adaptadores aceitam a API nativa do Ollama e APIs OpenAI Chat Completions compatíveis.
 
 ## Requisitos e início
 
-Use Linux, Python 3.11 ou superior e um servidor Ollama local com pelo menos um dos modelos configurados. Aberturas gráficas exigem uma sessão de desktop e os aplicativos correspondentes. O núcleo usa a biblioteca padrão. O módulo web usa dependências opcionais.
+Use Linux, Python 3.11 ou superior e acesso a um endpoint configurado. O perfil padrão usa o Ollama em loopback. Ferramentas gráficas precisam de uma sessão de desktop. O módulo web tem dependências opcionais.
 
 ```sh
 cd ~/assistente-ia
 venv/bin/python main.py
+venv/bin/python main.py --temporary --model 14b
 ```
 
-Em uma cópia sem ambiente virtual, crie um ambiente com `python -m venv .venv` e execute `.venv/bin/python main.py`. O servidor Ollama precisa estar disponível em `http://127.0.0.1:11434` antes da primeira conversa. Use `/status` para verificar a API.
+Em uma cópia sem ambiente virtual, use `python -m venv .venv` e execute `.venv/bin/python main.py`. A CLI inicia independentemente da disponibilidade do servidor. Use `/providers` e `/provider health ollama_local` para diagnosticar a conexão.
 
-## Configuração
+## Configuração e seleção
 
-- `config/settings.json` define URL local, timeouts, tamanho de saída, iterações, orçamento de contexto, aplicativos e diagnóstico.
-- `config/models.json` define modelo padrão, aliases, temperatura, janela, geração, thinking e tempo de retenção do modelo.
-- `agents/personal/config.json` define as ferramentas expostas e restrições adicionais de autorização. As políticas são `allow`, `ask` e `deny`.
-- `agents/personal/system_prompt.md` contém as instruções do perfil.
-- `config/permissions.json` define autonomia por operação. Use `/permissions reload` após editar. [Guia de permissões](docs/PERMISSIONS.md).
-- `config/internet.json` define navegador, pesquisa pública e leitura HTTP. Consulte as opções de [motor, canal e perfil](docs/BROWSER.md).
+- Edite `config/providers.json` para configurar endpoints e `config/models.json` para ajustar aliases, responsabilidades, capacidades e geração.
+- Edite `config/agents.json` e `config/prompts/` para definir perfis. Use `/agents`, `/agent ID` ou `--agent ID` para selecionar.
+- Edite `config/tools.json` e `config/permissions.json` para controlar disponibilidade e autorização. [Configuração](docs/CONFIGURATION.md) · [Permissões](docs/PERMISSIONS.md).
+- Edite `config/settings.json` para ajustar limites, aplicativos, diagnóstico e caminho do banco. Use `config/internet.json` para ajustar pesquisa, leitura HTTP e navegador. [Navegador](docs/BROWSER.md).
 
-`num_ctx` e `num_predict` configuram o Ollama. `context_budget` é o teto estimado do Harness em bytes. Os ajustes globais em `config/models.json` entram em vigor ao reiniciar a CLI. Sessões retomadas usam o modelo e os overrides registrados. Execute `/model defaults` para limpar os overrides da sessão atual. Use `/context stats` para verificar a janela, a reserva e o orçamento efetivo.
-
-Use `/models` para listar configurações e modelos instalados, `/model 9b` ou `/model 14b` para alternar, `/tools` para consultar ferramentas, `/clear` para limpar o contexto e `/exit` para sair. Ctrl+C interrompe a entrada ou o turno atual. Ao trocar de modelo, o Harness solicita a descarga do modelo anterior.
-
+Use `/models refresh` para descobrir modelos e `/model MODELO` para selecionar por identidade ou alias. Os aliases `9b` e `14b` fazem parte da configuração inicial. Use `/model role reasoning` para selecionar pela responsabilidade, `/model info` para conferir capacidades e `/model benchmark MODELO` para um teste textual com dados sintéticos. A troca preserva o histórico da sessão e limpa ajustes temporários. Ctrl+C interrompe o turno. Use `/exit` para sair.
 
 ## Sessões e memória
 
@@ -33,7 +29,7 @@ Por padrão, cada início cria uma sessão no SQLite local. Use `/session` para 
 
 Experimente “Lembre que prefiro Firefox como navegador”, confira os argumentos e confirme a gravação. Abra outra sessão e pergunte “Qual navegador eu prefiro?”. Use `/memories`, `/memory search TERMO`, `/memory show ID`, `/memory archive ID`, `/memory delete ID` e `/memory stats` para administrar memórias. Excluir memória não altera o histórico de conversas.
 
-`/think on`, `/think off` e `/temperature VALOR` ajustam a sessão. `/context` distingue estimativas de tokens medidos. `/metrics` mostra a sessão com requisições recentes e `/stats` agrupa as medidas por modelo no agente. Tempos do Ollama e do Harness aparecem separadamente.
+`/think on`, `/think off` e `/temperature VALOR` ajustam a sessão. `/context` distingue estimativas de tokens medidos. `/metrics` mostra a sessão com requisições recentes e `/stats` agrupa as medidas por modelo no agente. Tempos reportados pelo provedor e medidos pelo Harness aparecem separadamente.
 
 ```sh
 ~/assistente-ia/scripts/assistente --model 14b

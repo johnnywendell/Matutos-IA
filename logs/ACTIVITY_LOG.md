@@ -108,3 +108,11 @@
 - Ações — preservada a árvore de trabalho em ponto de recuperação privado e verificado. Retirados o gerenciador anterior, adaptador de respostas, rastreador e opções exclusivas do transporte antigo. Chrome visível foi habilitado com aceite da instalação e perfil descartável. As fixtures passaram a usar servidores HTTP reais em loopback.
 - Resultado — YouTube e GitHub tiveram pesquisas e aberturas verificadas. IETF, W3C e GNU tiveram cliques e leitura confirmados. A recusa, o bloqueio direto de destinos, a continuidade após consulta de RAM e o download e releitura de PDF foram verificados. Ambos os perfis executaram inspeção semântica. Pip check passou.
 - Pendências — a busca do Google chegou à verificação do site também observada na comparação nativa. Firefox não foi validado. O aceite do modo nativo cobre a ausência de isolamento completo das conexões iniciadas pela página.
+
+## 2026-11-30 — MVP 0.4.1 de independência de modelos e provedores
+
+- Objetivo — generalizar a inferência e permitir configurar provedores, modelos, agentes e ferramentas sem alterar Python.
+- Ações — preservados a revisão e o arquivo local em `data/recovery/mvp041`, com SHA-256 verificado. Introduzidos o contrato de inferência, dois adaptadores, descoberta em memória, perfis, comandos administrativos e IDs de associação em resultados. Os parâmetros de geração do perfil pessoal foram migrados e o prompt foi movido integralmente para `config/prompts/`.
+- Resultado — verificados o Ollama nativo com `qwen3.5:9b`, `qwen3:14b` e `qwen3:8b` descoberto, e Chat Completions pelo `/v1` desse mesmo servidor. A troca entre modelos preservou contexto sintético. A integração de 9B validou visão com captura real. Chromium, pesquisa, HTTP, PDFs, permissões e launcher passaram nos fluxos exercitados. Os dois perfis abriram example.org no navegador controlado. No 14B, saúde, listagem de carregados, benchmark textual e solicitação de descarga também responderam.
+- Validação — 82 testes executados na suíte padrão, com 22 integrações omitidas pelo padrão. A suíte ampliada executou 103 dos 104 testes coletados. Pip check passou.
+- Pendências — repetir a bateria opcional de pesquisa aprofundada, validar outros servidores de inferência e abordar portabilidade e hardware no MVP 0.4.2. Ferramentas estruturadas alternativas, streaming e embeddings ficam reservados.

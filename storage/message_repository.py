@@ -16,7 +16,7 @@ def decode(row) -> dict:
 
 def insert(db, turn: int, pos: int, message: dict, model: str, state="completed") -> int:
     # Campos do protocolo necessários para reconstrução, com raciocínio excluído.
-    extra = {key: message[key] for key in ("tool_calls", "tool_name") if key in message}
+    extra = {key: message[key] for key in ("tool_calls", "tool_name", "tool_call_id") if key in message}
     return db.execute("""INSERT INTO messages(turn_id,position,role,content,extra,model,created,state)
                          VALUES (?,?,?,?,?,?,?,?)""",
                       (turn, pos, message["role"], scrub(message.get("content", "")), encode(scrub(extra)), model, now(), state)).lastrowid

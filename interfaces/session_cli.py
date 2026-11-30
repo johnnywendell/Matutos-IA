@@ -25,9 +25,13 @@ class SessionCLI(CLI):
         self.manager = manager
         self.memory = memory
         self.overrides = {}
+        self.generation = lambda model: model
 
     def model(self):
-        return replace(self.models[self.alias], **self.overrides)
+        return replace(self.generation(self.active_model()), **self.overrides)
+
+    def active_model(self):
+        return self.models.select(self.alias) if hasattr(self.models, "select") else self.models[self.alias]
 
     def response(self, message):
         if self.manager and SECRET.search(message):
@@ -35,8 +39,12 @@ class SessionCLI(CLI):
         return self.agent.respond(message, self.model())
 
     def start(self, alias=None, resume=None):
+        if alias is not None and hasattr(self.models, "select"):
+            alias = self.models.select(alias).identity
         if alias is not None and alias not in self.models:
             raise AssistenteError("Modelo desconhecido. Consulte /models.")
+        if alias is not None:
+            self.generation(self.models[alias])
         if resume:
             self.resume(resume)
             if alias:
@@ -44,17 +52,23 @@ class SessionCLI(CLI):
         else:
             self.alias = alias or self.default
             if self.manager:
-                self.manager.new(self.models[self.alias].name)
+                self.manager.new(self.models[self.alias].identity)
 
     def resume(self, identifier):
         target = self.manager.sessions.get(identifier)
-        alias = next((key for key, model in self.models.items() if model.name == target["model"]), None)
-        if alias is None:
-            raise AssistenteError("O modelo da sessão não está configurado.")
+        if hasattr(self.models, "select"):
+            model = self.models.select(target["model"], legacy=True)
+            alias = model.identity
+            if alias not in self.models:
+                self.models.discovered[alias] = model
+        else:
+            alias = next((key for key, model in self.models.items() if model.identity == target["model"]), None)
+            if alias is None:
+                raise AssistenteError("O modelo da sessão não está configurado.")
         options = json.loads(target["settings"])
-        replace(self.models[alias], **options)
-        if self.manager.active and alias != self.alias:
-            self.agent.client.unload(self.models[self.alias])
+        replace(self.generation(self.models[alias]), **options)
+        if self.manager.active and self.models[alias].identity != self.models[self.alias].identity:
+            self.release_model()
         session, unknown = self.manager.resume(identifier)
         self.alias, self.overrides = alias, options
         self.agent.context.clear()
@@ -68,17 +82,33 @@ class SessionCLI(CLI):
 
     def change_model(self, alias):
         previous = self.alias
+        if hasattr(self.models, "select"):
+            alias = self.models.select(alias).identity
+        try:
+            self.generation(self.models[alias])
+        except KeyError as exc:
+            raise AssistenteError("Modelo desconhecido. Consulte /models.") from exc
+        except ValueError as exc:
+            raise AssistenteError(str(exc)) from exc
         super().change_model(alias)
-        if self.manager and alias != previous:
+        if self.models[alias].identity == self.models[previous].identity:
+            return
+        if self.manager:
             try:
-                self.manager.modify(self.manager.active, model=self.models[alias].name)
+                self.manager.modify(self.manager.active, model=self.models[alias].identity, settings={})
             except AssistenteError:
                 self.alias = previous
                 raise
+        self.overrides = {}
+        if self.agent.selection:
+            self.agent.selection.web.operational.pending.clear()
 
     def set_override(self, key, value):
         changes = {**self.overrides, key: value}
-        replace(self.models[self.alias], **changes)
+        try:
+            replace(self.generation(self.models[self.alias]), **changes)
+        except ValueError as exc:
+            raise AssistenteError(str(exc)) from exc
         if self.manager:
             self.manager.modify(self.manager.active, settings=changes)
         self.overrides = changes
@@ -108,7 +138,9 @@ class SessionCLI(CLI):
                 raise AssistenteError("Informe uma temperatura entre 0 e 2.") from exc
             self.set_override("temperature", temperature)
         elif command == "/context":
-            display({"modelo": self.model().name, "janela": self.model().num_ctx, "reserva": self.model().num_predict, "teto_modelo_bytes": self.model().context_budget,
+            model = self.model()
+            display({"modelo": model.identity, "janela_configurada": model.context_size, "reserva_configurada": model.max_output_tokens,
+                     "teto_modelo_bytes": model.context_budget,
                      "sumarizacao": self.agent.context.summary_status, **self.agent.context.last, "tarefa": self.agent.context.task})
         elif command == "/clear":
             if self.manager:
@@ -133,7 +165,7 @@ class SessionCLI(CLI):
             raise AssistenteError("Este comando exige uma sessão persistente.")
         active = manager.active
         if command == "/new":
-            session = manager.new(self.models[self.alias].name)
+            session = manager.new(self.models[self.alias].identity)
             self.overrides = {}
             self.agent.context.clear()
             print("Nova sessão", session["id"])

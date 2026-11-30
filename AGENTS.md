@@ -87,7 +87,7 @@ Respeite os limites das ferramentas e as permissões configuradas.
 
 - Use `venv/bin/python main.py` no ambiente virtual existente deste projeto.
 - Valide com `venv/bin/python -m unittest discover -s tests -v`.
-- Use `config/settings.json`, `config/models.json` e `agents/personal/` para configurações e instruções do runtime.
+- Use `config/` para configurações e instruções do runtime. Consulte `docs/CONFIGURATION.md` para a seleção de provedores, modelos e agentes.
 - Atualize o changelog ao registrar mudanças por versão. Consulte `docs/SECURITY.md` antes de ampliar as ferramentas ou permissões.
 
 - Use os guias de internet e navegador para testar recursos web. Preserve a política de rede e restrinja testes a dados públicos ou fixtures autorizadas.

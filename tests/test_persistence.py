@@ -12,8 +12,8 @@ from unittest.mock import Mock, patch
 
 from core.agent import Agent
 from core.context import Context
-from core.exceptions import AssistenteError, ContextError, OllamaError, ToolError
-from core.ollama_client import ChatResponse, Model
+from core.exceptions import AssistenteError, ContextError, ProviderError, ToolError
+from core.inference import ChatResponse, Model
 from core.permissions import Permissions, Policy, Risk
 from core.session import SessionManager
 from core.summarizer import Summarizer
@@ -97,7 +97,7 @@ class PersistenceTest(unittest.TestCase):
             cli.response("Primeira conversa")
             cli.command("/new")
             cli.command(f"/resume {self.session}")
-            self.assertEqual((cli.model().name, cli.model().temperature, cli.model().think), (ALT.name, 0.45, True))
+            self.assertEqual((cli.model().name, cli.model().temperature, cli.model().think), (ALT.name, ALT.temperature, ALT.think))
             cli.response("Segunda conversa")
             sent = self.client.chat.call_args.args[1]
             self.assertIn("Biscoito", [msg["content"] for msg in sent])
@@ -181,8 +181,8 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(self.service.messages.history(self.session)[0][1][0]["content"], "Qual navegador?")
 
     def test_persist_calls_results_and_metrics(self):
-        self.client.chat.side_effect = [ChatResponse(call(), {"prompt_eval_count": 320}), answer(metrics={
-            "eval_count": 12, "total_duration": 2_000_000_000, "eval_duration": 1_500_000_000})]
+        self.client.chat.side_effect = [ChatResponse(call(), {"prompt_tokens": 320}), answer(metrics={
+            "output_tokens": 12, "total_ns": 2_000_000_000, "generation_ns": 1_500_000_000})]
         self.assertEqual(self.agent.respond("Faça", MODEL), "Pronto")
         messages = self.service.messages.history(self.session)[0][1]
         self.assertEqual([msg["role"] for msg in messages], ["user", "assistant", "tool", "assistant"])
@@ -256,7 +256,7 @@ class PersistenceTest(unittest.TestCase):
     def test_summary_failure_falls_back_and_oversize_stops_before_ollama(self):
         self.seed_history()
         self.agent.summarizer = Summarizer(300)
-        self.client.chat.side_effect = [OllamaError("offline"), answer()]
+        self.client.chat.side_effect = [ProviderError("offline"), answer()]
         self.agent.respond("Continua", MODEL)
         self.assertEqual(self.rows("session_summaries"), [])
         self.assertEqual(self.agent.context.summary_status, "falhou")

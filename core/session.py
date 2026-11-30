@@ -90,7 +90,7 @@ class TurnJournal:
             self.closed = True
 
     def request(self, client, model, messages, tools, kind="chat"):
-        identifier = self.service.metrics.begin(self.id, model.name, kind)
+        identifier = self.service.metrics.begin(self.id, model.identity, kind)
         start = monotonic()
         try:
             response = client.chat(model, messages, tools)

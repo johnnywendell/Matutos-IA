@@ -3,6 +3,7 @@ from collections import Counter
 from collections.abc import Callable
 from enum import StrEnum
 
+from .config_io import unique
 from .exceptions import AssistenteError, ToolError
 
 
@@ -67,7 +68,7 @@ def operation(name, args):
 
 def load_policies(path):
     try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
         categories = {key.split(".")[0] for key in OPERATIONS}
         if not isinstance(data, dict):
             raise ValueError("esperado um objeto de categorias")
@@ -83,15 +84,6 @@ def load_policies(path):
         return result
     except (OSError, ValueError, TypeError) as exc:
         raise AssistenteError(f"Configuração de permissões inválida em {path.name}: {exc}.") from exc
-
-
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"chave duplicada: {key}")
-        result[key] = value
-    return result
 
 
 class Permissions:

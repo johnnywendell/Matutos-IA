@@ -5,7 +5,7 @@ Edite `config/permissions.json` e execute `/permissions reload` na CLI. Um erro 
 ## Precedência
 
 1. A política padrão vem da ferramenta. A categoria pode definir `"*"` e uma operação específica pode substituir esse valor.
-2. Um perfil legado em `agents/personal/config.json` pode impor `ask` ou `deny` pelo nome da ferramenta. `allow` legado deixa o padrão ou configuração central em vigor.
+2. Um perfil em `config/agents.json` pode impor `ask` ou `deny` pelo nome da ferramenta. `allow` no perfil deixa o padrão ou configuração central em vigor.
 3. O Harness aplica o mínimo obrigatório de segurança. Se várias políticas incidirem na operação, vale a mais restritiva.
 4. `allow` executa automaticamente, `ask` confirma a operação atual e `deny` bloqueia. A confirmação sensível expira com a chamada e nunca é usada para outra.
 

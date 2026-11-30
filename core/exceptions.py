@@ -2,14 +2,14 @@ class AssistenteError(Exception):
     """Falha operacional que pode ser exibida localmente."""
 
 
-class OllamaError(AssistenteError):
+class ProviderError(AssistenteError):
     pass
 
 
-class OllamaHTTPError(OllamaError):
+class ProviderHTTPError(ProviderError):
     def __init__(self, status: int, path: str):
         self.status = status
-        super().__init__(f"Ollama retornou HTTP {status} em {path}.")
+        super().__init__(f"Provedor retornou HTTP {status}.")
 
 
 class ToolError(AssistenteError):

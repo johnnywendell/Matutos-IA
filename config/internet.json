@@ -26,7 +26,6 @@
   "browser_binaries": "data/playwright",
   "downloads": "data/downloads",
   "reports": "data/reports",
-  "visual_model": "9b",
   "local_test_origins": [],
   "persistent_profiles": false,
   "profiles": "data/browser-profiles",

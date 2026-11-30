@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from time import monotonic
 
 from .exceptions import AssistenteError, ToolError
+from .inference import ToolDefinition
 from .permissions import Permissions, Policy, Risk, require_allowed
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,8 @@ class Tool:
 
 
 class ToolRegistry:
-    def __init__(self):
+    def __init__(self, available=None):
+        self.available = available or (lambda tool: True)
         self._tools: dict[str, Tool] = {}
 
     def register(self, tool: Tool) -> None:
@@ -39,15 +41,15 @@ class ToolRegistry:
         return self._tools[name]
 
     def list(self, allowed: Collection[str]) -> list[Tool]:
-        return [tool for name, tool in self._tools.items() if name in allowed]
+        return [tool for name, tool in self._tools.items() if name in allowed and self.available(tool)]
 
-    def definitions(self, allowed: Collection[str]) -> list[dict]:
-        return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}}
+    def definitions(self, allowed: Collection[str]) -> list[ToolDefinition]:
+        return [{"name": t.name, "description": t.description, "parameters": t.schema}
                 for t in self.list(allowed)]
 
     def execute(self, name: str, args: dict, allowed: Collection[str], permissions: Permissions, before_run=None) -> dict:
         tool = self.get(name)
-        if name not in allowed:
+        if name not in allowed or not self.available(tool):
             raise ToolError("Ferramenta indisponível neste perfil.")
         start = monotonic()
         outcome = "erro"

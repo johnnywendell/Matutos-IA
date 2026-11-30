@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from browser.elements import ElementRegistry
 from browser.vision import VisionService
 from core.exceptions import ToolError
-from core.ollama_client import ChatResponse, Model
+from core.inference import ChatResponse, Model
 from core.tool_registry import ToolRegistry
 from internet.content_extractor import extract
 from internet.documents import Downloads, pdf, render_pdf, safe_name, save_chunks
@@ -132,7 +132,7 @@ class WebTest(unittest.TestCase):
     def test_vision_uses_base64_and_unloads_text_model(self):
         text = Model("qwen3:14b", 0.2, 8192, 4096, 0, False)
         client = Mock(timeout=60)
-        client.capabilities.side_effect = lambda name: ["vision"] if name == MODEL.name else ["tools"]
+        client.supports.side_effect = lambda model, capability: model.name == MODEL.name and capability == "vision"
         client.chat.return_value = ChatResponse({"role": "assistant", "content": "Imagem pública"}, {})
         output = VisionService(client, "9b", {"9b": MODEL}).analyze(b"jpeg", "Descreva", text, 20)
         client.unload.assert_called_once_with(text)
@@ -251,7 +251,7 @@ class WebTest(unittest.TestCase):
                 answer = cli.response("Leia https://example.org/ e compare com minha memória sobre Python e a RAM.")
                 self.assertIn("https://example.org/", answer)
                 _, sent, definitions = cli.agent.client.chat.call_args.args
-                self.assertTrue(names <= {entry["function"]["name"] for entry in definitions})
+                self.assertTrue(names <= {entry["name"] for entry in definitions})
                 self.assertEqual({entry["tool_name"] for entry in sent if entry["role"] == "tool"}, names)
                 self.assertIn("A equipe usa Python", str(sent))
 

@@ -29,13 +29,13 @@ class Context:
         self.task = {}
         self.operational = {}
 
-    def budget(self, num_ctx, num_predict):
+    def budget(self, context_size, max_output_tokens):
         ratio = self.factors.get(self.model, self.bytes_per_token)
-        return min(self.max_bytes, self.model_budget or self.max_bytes, int((num_ctx - num_predict) * ratio))
+        return min(self.max_bytes, self.model_budget or self.max_bytes, int((context_size - max_output_tokens) * ratio))
 
-    def messages(self, active: list[dict], tools: list[dict], num_ctx: int, num_predict: int) -> list[dict]:
+    def messages(self, active: list[dict], tools: list[dict], context_size: int, max_output_tokens: int) -> list[dict]:
         ratio = self.factors.get(self.model, self.bytes_per_token)
-        budget = self.budget(num_ctx, num_predict)
+        budget = self.budget(context_size, max_output_tokens)
         overhead = 256 + size(tools)
         remaining = budget - overhead - cost([self.system, *active])
         if remaining < 0:
@@ -69,8 +69,8 @@ class Context:
                 break
             recent.append(turn)
             remaining -= turn_cost
-        self.last = {"estimativa_tokens": math.ceil((budget - remaining) / ratio), "orcamento_bytes": budget,
-                     "reserva_geracao": num_predict, "turnos_enviados": len(recent),
+        self.last = {"janela_efetiva": context_size, "estimativa_tokens": math.ceil((budget - remaining) / ratio), "orcamento_bytes": budget,
+                     "reserva_geracao": max_output_tokens, "turnos_enviados": len(recent),
                      "memorias": len(supplied["memorias"]), "resumo": bool(supplied["resumo"]),
                      "bytes": {"sistema": cost([self.system]), "schemas": size(tools), "usuario": cost(active[:1]),
                                "historico": sum(cost(turn) for turn in recent), "auxiliares": cost(current[:1])-cost(active[:1]),
@@ -84,7 +84,7 @@ class Context:
         observed = (cost(messages) + size(tools) + 256) / prompt_tokens
         previous = self.factors.get(self.model, self.bytes_per_token)
         self.factors[self.model] = max(0.5, min(previous, observed * 0.85))
-        self.last["tokens_entrada_ollama"] = prompt_tokens
+        self.last["tokens_entrada_provedor"] = prompt_tokens
 
     def save(self, turn: list[dict]) -> None:
         if size(turn) <= self.max_bytes:

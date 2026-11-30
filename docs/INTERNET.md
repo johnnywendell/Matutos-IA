@@ -25,7 +25,7 @@ Para acrescentar um provedor, implemente a interface `SearchProvider` em `intern
 
 Peça explicitamente a exportação para Markdown, texto ou JSON. `exportar_relatorio_pesquisa` pede confirmação e grava um arquivo novo em `data/reports/`. Em modo temporário, baixar ou exportar exige confirmação e produz apenas o artefato autorizado.
 
-A configuração fica em `config/internet.json`. Ela define navegador, diretórios, provedor, região, modelo visual, cache em memória, tempos e limites por tarefa. Uma sessão temporária não anonimiza o acesso. Os serviços externos podem registrar IP, consultas e metadados da conexão. Consulte também [segurança](SECURITY.md) e [navegador](BROWSER.md).
+A configuração fica em `config/internet.json`. Ela define navegador, diretórios, provedor, região, cache em memória, tempos e limites por tarefa. A responsabilidade `vision` em `config/models.json` seleciona o modelo visual. Uma sessão temporária não anonimiza o acesso. Os serviços externos podem registrar IP, consultas e metadados da conexão. Consulte também [segurança](SECURITY.md) e [navegador](BROWSER.md).
 
 ## Pesquisa e contexto em 0.3.1
 
@@ -33,7 +33,7 @@ Use `/research mode fast`, `/research mode normal` ou `/research mode deep`. Os 
 
 O tempo HTTP e o do navegador são de 20 s. O cache em memória dura até 180 s. A retenção de conteúdo público usa até 24 fontes por sessão, 18 mil caracteres de texto por fonte, tabelas limitadas e validade de 300 s. Defina `source_retention_seconds` como zero para desabilitar. O tamanho máximo de resposta HTTP e download continua em 2 MB e 16 MB, respectivamente. O Harness reutiliza fontes por ID e pode localizar termos, paginar trechos e consultar tabelas sem nova rede quando o conteúdo está disponível. O modo temporário conserva o cache durante a tarefa e evita gravar conteúdo em SQLite.
 
-`/context stats` mostra a projeção estimada, a reserva de geração, as recuperações e os tokens efetivamente informados pelo Ollama. `/web stats` mostra tempos e operações web. `/verbose on` apresenta resultados detalhados sem raciocínio interno. Para mudar autonomia, consulte [permissões](PERMISSIONS.md).
+`/context stats` mostra a projeção estimada, a reserva de geração, as recuperações e os tokens efetivamente informados pelo provedor. `/web stats` mostra tempos e operações web. `/verbose on` apresenta resultados detalhados sem raciocínio interno. Para mudar autonomia, consulte [permissões](PERMISSIONS.md).
 
 Para repetir as pesquisas de aceitação com Ollama e fontes públicas, use uma execução por modelo.
 

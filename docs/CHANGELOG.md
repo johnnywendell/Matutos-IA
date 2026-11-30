@@ -1,4 +1,12 @@
 # Changelog
+## 0.4.1
+
+- Contrato de inferência com adaptadores para Ollama nativo e OpenAI Chat Completions, endpoints por instância e autorização explícita para inferência remota.
+- Catálogo descoberto em memória, seleção por identidade ou alias, responsabilidades e diagnóstico de capacidades.
+- Perfis de agentes e grupos de ferramentas configuráveis, com autorização central e isolamento de sessões e memórias.
+- Histórico preservado na troca de modelo, ajustes temporários limpos e associação de chamadas e resultados no SQLite.
+- Diagnóstico de provedor e chat textual, métricas normalizadas e modelo visual selecionável por responsabilidade.
+
 ## 0.3.6
 
 - Substituído o gerenciador de navegador por BrowserService sobre Playwright nativo. Removidos o adaptador de respostas e o rastreamento do transporte anterior.

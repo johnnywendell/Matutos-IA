@@ -2,11 +2,11 @@ import json
 import shlex
 
 from core.agent import Agent
-from core.exceptions import AssistenteError
-from core.ollama_client import Model
+from core.exceptions import AssistenteError, ProviderError
+from core.inference import Model
 from core.permissions import OPERATIONS
 
-HELP = "/help  /models  /model 9b  /model 14b  /tools  /status  /permissions  /verbose on|off  /clear  /exit"
+HELP = "/help  /models  /model MODELO  /providers  /agents  /config  /tools  /status  /permissions  /verbose on|off  /clear  /exit"
 
 
 def safe_text(value: str) -> str:
@@ -60,14 +60,23 @@ class CLI:
         self.base_notify = agent.notify
 
     def change_model(self, alias: str) -> None:
-        if alias not in self.models:
+        if hasattr(self.models, "select"):
+            self.models.select(alias)
+        elif alias not in self.models:
             raise AssistenteError("Modelo desconhecido. Consulte /models.")
         if alias != self.alias:
-            self.agent.client.unload(self.models[self.alias])
+            if self.models[alias].identity != self.models[self.alias].identity:
+                self.release_model()
             self.alias = alias
 
+    def release_model(self):
+        try:
+            self.agent.client.unload(self.models[self.alias])
+        except ProviderError as exc:
+            print("Falha ao descarregar o modelo anterior.", safe_text(str(exc)))
+
     def run(self) -> None:
-        print("Assistente IA 0.3.6 ·", self.models[self.alias].name, "· /help")
+        print("Harness IA 0.4.1 ·", self.models[self.alias].identity, "· /help")
         while True:
             try:
                 message = input("\nVocê › ").strip()
@@ -103,16 +112,20 @@ class CLI:
         elif command == "/models":
             for alias, model in self.models.items():
                 print(alias, model.name, "(ativo)" if alias == self.alias else "")
-            print("Instalados", safe_text(", ".join(self.agent.client.list_models())))
+            if not hasattr(self.models, "refresh"):
+                print("Instalados", safe_text(", ".join(self.agent.client.list_models())))
         elif command == "/model":
             self.change_model(argument.strip())
-            print("Modelo ativo", self.models[self.alias].name)
+            print("Modelo ativo", self.models[self.alias].identity)
         elif command == "/tools":
             for tool in self.agent.registry.list(self.agent.allowed):
                 print(tool.name, "·", tool.risk, "·", tool.description)
         elif command == "/status":
             print("Modelo", self.models[self.alias].name, "· Turnos", len(self.agent.context.turns))
-            print("Ollama", safe_text(self.agent.client.version()))
+            if hasattr(self.models, "providers"):
+                print("Provedor", self.models[self.alias].provider)
+            else:
+                print(safe_text(self.agent.client.version()))
         elif command == "/clear":
             self.agent.context.clear()
             print("Contexto limpo.")

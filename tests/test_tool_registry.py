@@ -19,7 +19,7 @@ class RegistryTest(unittest.TestCase):
     def test_registration_and_filtering(self):
         self.assertIs(self.registry.get("teste"), self.tool)
         self.assertEqual(self.registry.definitions(set()), [])
-        self.assertEqual(self.registry.definitions(self.allowed)[0]["function"]["parameters"], self.tool.schema)
+        self.assertEqual(self.registry.definitions(self.allowed)[0]["parameters"], self.tool.schema)
         with self.assertRaises(ValueError):
             self.registry.register(self.tool)
         with self.assertRaisesRegex(ToolError, "inexistente"):

@@ -5,7 +5,7 @@ from time import monotonic
 from browser.service import BrowserService
 from browser_fixture import serve
 from browser.vision import VisionService
-from core.ollama_client import Model, OllamaClient
+from core.inference import Model
 from core.permissions import Permissions
 from core.tool_registry import ToolRegistry
 from core.exceptions import ToolError
@@ -108,13 +108,16 @@ class BrowserIntegrationTest(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("VISION_INTEGRATION") == "1", "integração visual opcional")
     def test_visual_ollama(self):
         self.browser.browse("navigate", url=self.origin + "/")
-        client = OllamaClient("http://127.0.0.1:11434", 160)
-        service = VisionService(client, "9b", {"9b": MODEL})
-        self.assertTrue(service.supports(MODEL.name))
-        self.assertFalse(service.supports("qwen3:14b"))
-        result = service.analyze(self.browser.capture(), "Descreva o título e a cor do cabeçalho.", MODEL, 145)
+        from dataclasses import replace
+        from main import build_cli
+        cli = build_cli()
+        model = replace(cli.models.role("vision"), keep_alive=0)
+        self.assertTrue(cli.agent.client.supports(model, "vision"))
+        self.assertFalse(cli.agent.client.supports(cli.models.role("reasoning"), "vision"))
+        service = VisionService(cli.agent.client, "fixture", {"fixture": model})
+        result = service.analyze(self.browser.capture(), "Descreva o título e a cor do cabeçalho.", model, 145)
         self.assertTrue(result["analise"])
-        self.assertEqual(result["modelo"], MODEL.name)
+        self.assertEqual(result["modelo"], model.identity)
 
 
 @unittest.skipUnless(os.environ.get("WEB_OLLAMA_INTEGRATION") == "1", "integração web e Ollama opcional")

@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from core.agent import Agent
 from core.context import Context
 from core.exceptions import AssistenteError, ToolError
-from core.ollama_client import ChatResponse, Model
+from core.inference import ChatResponse, Model
 from core.permissions import Permissions, Policy, Risk
 from core.results import render
 from core.session import SessionManager
@@ -144,7 +144,7 @@ class OptimizationTest(unittest.TestCase):
         calls = [{"function": {"name": "demo", "arguments": {"n": index}}, "id": f"call-{index}"} for index in range(5)]
         client.chat.side_effect = [
             ChatResponse({"role": "assistant", "thinking": "x" * 9000, "tool_calls": calls}, {}),
-            ChatResponse({"role": "assistant", "content": "Resposta final."}, {"eval_count": 12}),
+            ChatResponse({"role": "assistant", "content": "Resposta final."}, {"output_tokens": 12}),
         ]
         agent = Agent(client, registry, Permissions({}, self.confirm), Context("Português", 8192, 2), {"demo"}, 4, Mock())
         self.assertEqual(agent.respond("Consulta", MODEL), "Resposta final.")

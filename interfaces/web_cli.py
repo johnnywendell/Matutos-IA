@@ -1,5 +1,6 @@
 from core.exceptions import AssistenteError
 from core.permissions import require_allowed
+from . import admin
 from .cli import confirm
 from .session_cli import SessionCLI, display
 
@@ -9,6 +10,20 @@ WEB_HELP = ("/web [status|on|off|stats]  /browser [start|show|hide|tabs|close|pr
 
 
 class WebCLI(SessionCLI):
+    def use(self, replacement):
+        self.web.browser.close()
+        self.__dict__.update(replacement.__dict__)
+
+    def reload_config(self):
+        try:
+            replacement = self.rebuild(self.load_config(), self.alias)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            raise AssistenteError(f"Configuração inválida: {exc}") from exc
+        if not self.manager:
+            replacement.agent.context.turns = self.agent.context.turns
+            replacement.overrides = self.overrides.copy()
+        self.use(replacement)
+
     def run(self):
         try:
             super().run()
@@ -19,6 +34,11 @@ class WebCLI(SessionCLI):
         command, _, args = line.partition(" ")
         args = args.strip()
         web = self.web
+        try:
+            if hasattr(self, "configuration") and admin.command(self, command, args):
+                return
+        except (ValueError, KeyError, TypeError) as exc:
+            raise AssistenteError(f"Configuração inválida: {exc}") from exc
         if command not in {"/web", "/browser", "/sources", "/downloads", "/research", "/task"}:
             previous = self.manager.active if self.manager else None
             try:
@@ -30,7 +50,10 @@ class WebCLI(SessionCLI):
                     web.sync()
             if command == "/help":
                 print(WEB_HELP)
+                print(admin.HELP)
             return
+        if command == "/browser" and (not self.agent.selection or "navegador" not in self.agent.selection.extra):
+            raise AssistenteError("Navegador indisponível neste perfil.")
         web.sync()
         if command == "/web":
             if args in {"", "status"}:

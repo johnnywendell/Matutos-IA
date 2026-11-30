@@ -3,7 +3,7 @@ import logging
 from dataclasses import replace
 
 from .context import cost, size
-from .exceptions import OllamaError
+from .exceptions import ProviderError
 from .privacy import scrub
 
 logger = logging.getLogger(__name__)
@@ -28,7 +28,7 @@ class Summarizer:
         recent = service.messages.history(session, after=covered, max_turns=64)
         context.turns = [messages for _, messages in recent]
         context.summary_status = "disponível" if summary else "ausente"
-        threshold = min(self.threshold, max(256, context.budget(model.num_ctx, model.num_predict) // 2))
+        threshold = min(self.threshold, max(256, context.budget(model.context_size, model.max_output_tokens) // 2))
         previous = self.last_attempt.get(session, 0)
         if len(recent) < 3 or sum(cost(turn) for _, turn in recent) < threshold:
             return
@@ -38,7 +38,7 @@ class Summarizer:
         last_recent = recent[-2][0]
         selected = []
         payload = {"resumo_anterior": context.summary, "turnos": []}
-        budget = context.budget(model.num_ctx, min(512, model.num_ctx - 1)) - 512
+        budget = context.budget(model.context_size, min(512, model.context_size - 1)) - 512
         for turn_id, messages in candidates:
             if turn_id >= last_recent:
                 break
@@ -59,11 +59,11 @@ class Summarizer:
             return
         prompt = [{"role": "system", "content": INSTRUCTIONS},
                   {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-        summary_model = replace(model, think=False, num_predict=min(512, model.num_ctx - 1))
+        summary_model = replace(model, think=False, max_output_tokens=min(512, model.context_size - 1))
         self.last_attempt[session] = recent[-1][0]
         try:
             response = journal.request(client, summary_model, prompt, [], "summary")
-        except OllamaError as exc:
+        except ProviderError as exc:
             logger.info("sumarização falhou tipo=%s", type(exc).__name__)
             context.summary_status = "falhou"
             return

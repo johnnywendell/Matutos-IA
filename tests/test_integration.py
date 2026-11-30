@@ -4,7 +4,8 @@ from unittest.mock import Mock
 
 from core.agent import Agent
 from core.context import Context
-from core.ollama_client import Model, OllamaClient
+from core.inference import Model
+from providers.ollama import OllamaProvider
 from core.permissions import Permissions, Policy, Risk
 from core.tool_registry import Tool, ToolRegistry, object_schema
 
@@ -12,7 +13,7 @@ from core.tool_registry import Tool, ToolRegistry, object_schema
 @unittest.skipUnless(os.environ.get("OLLAMA_INTEGRATION") == "1", "integração opcional com Ollama")
 class IntegrationTest(unittest.TestCase):
     def test_round_trip_with_real_model(self):
-        client = OllamaClient("http://127.0.0.1:11434", 180)
+        client = OllamaProvider("http://127.0.0.1:11434", 180)
         name = os.environ.get("OLLAMA_TEST_MODEL", "qwen3.5:9b")
         self.assertTrue(client.version())
         self.assertIn(name, client.list_models())
@@ -29,6 +30,7 @@ class IntegrationTest(unittest.TestCase):
 
     def test_personal_profile_with_system_and_simulated_desktop(self):
         from pathlib import Path
+        from dataclasses import replace
         from unittest.mock import patch
 
         from main import build_cli
@@ -37,7 +39,7 @@ class IntegrationTest(unittest.TestCase):
             cli = build_cli()
             name = os.environ.get("OLLAMA_TEST_MODEL", "qwen3.5:9b")
             config = next(model for model in cli.models.values() if model.name == name)
-            model = Model(name, config.temperature, config.num_ctx, config.num_predict, 0, config.think)
+            model = replace(config, keep_alive=0)
             answer = cli.agent.respond("Abra o Dolphin na minha pasta pessoal e informe a quantidade total de memória RAM.", model)
             launch.assert_called_once()
             program, folder = launch.call_args.args
@@ -66,7 +68,7 @@ class IntegrationTest(unittest.TestCase):
                 if path == "config/settings.json":
                     data["database_path"] = str(Path(folder) / "data" / "assistant.db")
                 if path == "config/models.json":
-                    data["models"][alias]["keep_alive"] = 0
+                    data["profiles"][data["aliases"][alias]]["keep_alive"] = 0
                 return data
 
             options = Namespace(temporary=False, read_memories=False, model=alias, resume=None)

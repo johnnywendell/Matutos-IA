@@ -1,7 +1,7 @@
 [project]
 name = "assistente-ia"
-version = "0.3.6"
-description = "Motor local de agentes para a API nativa do Ollama"
+version = "0.4.1"
+description = "Harness de inteligência artificial para Linux"
 requires-python = ">=3.11"
 dependencies = []
 
@@ -9,4 +9,4 @@ dependencies = []
 web = ["playwright>=1.51,<2", "ddgs>=9.16,<10", "beautifulsoup4>=4.13,<5", "trafilatura>=2,<3", "pymupdf>=1.26,<3"]
 
 [tool.setuptools]
-packages = ["core", "interfaces", "tools", "memory", "storage", "internet", "browser"]
+packages = ["core", "interfaces", "tools", "memory", "storage", "internet", "browser", "providers"]

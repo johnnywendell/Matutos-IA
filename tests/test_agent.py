@@ -4,8 +4,8 @@ from unittest.mock import Mock, patch
 
 from core.agent import Agent
 from core.context import Context
-from core.exceptions import AssistenteError, OllamaError
-from core.ollama_client import ChatResponse, Model
+from core.exceptions import AssistenteError, ProviderError
+from core.inference import ChatResponse, Model
 from core.permissions import Permissions, Policy, Risk
 from core.tool_registry import Tool, ToolRegistry, object_schema
 from interfaces.cli import CLI
@@ -74,12 +74,11 @@ class AgentTest(unittest.TestCase):
         alternative = Model("qwen3:14b", 0.2, 4096, 1024, 0, False)
         cli = CLI(self.agent, {"9b": MODEL, "14b": alternative}, "9b")
         self.agent.respond("Primeiro", MODEL)
-        self.client.unload.side_effect = OllamaError("indisponível")
-        with self.assertRaises(OllamaError):
+        self.client.unload.side_effect = ProviderError("indisponível")
+        with patch("builtins.print") as warning:
             cli.change_model("14b")
-        self.assertEqual(cli.alias, "9b")
-        self.client.unload.side_effect = None
-        cli.change_model("14b")
+        self.assertEqual(cli.alias, "14b")
+        warning.assert_called_once()
         self.agent.respond("Segundo", cli.models[cli.alias])
         model, messages, _ = self.client.chat.call_args.args
         self.assertEqual(model, alternative)

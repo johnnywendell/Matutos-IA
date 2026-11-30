@@ -1,13 +1,14 @@
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from time import monotonic
 
 from browser.elements import SearchControlMissing, StaleElementError
 
 from .context import Context, size
 from .exceptions import AssistenteError, ContextError, ToolError
-from .ollama_client import ChatResponse, Model, OllamaClient
+from .inference import ChatResponse, Model, Provider
 from .permissions import Permissions, Policy
 from .results import render
 from .tool_registry import ToolRegistry
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class Agent:
-    def __init__(self, client: OllamaClient, registry: ToolRegistry, permissions: Permissions,
+    def __init__(self, client: Provider, registry: ToolRegistry, permissions: Permissions,
                  context: Context, allowed: set[str], max_iterations: int, notify: Callable[[str, dict | None], None]):
         self.client = client
         self.registry = registry
@@ -36,13 +37,20 @@ class Agent:
 
     def respond(self, text: str, model: Model) -> str:
         active = [{"role": "user", "content": text}]
+        tools_enabled = getattr(type(self.client), "tools_enabled", None)
+        textual = model.tool_strategy == "chat_only" or bool(tools_enabled and not self.client.tools_enabled(model))
+        get_context = getattr(type(self.client), "context_window", None)
+        if get_context:
+            window = self.client.context_window(model)
+            if window < model.context_size:
+                model = replace(model, context_size=window, max_output_tokens=min(model.max_output_tokens, window - 1))
         if self.selection:
             self.selection.begin(text, model)
         self.context.operational = {}
         self.context.public_only = bool(self.selection and self.selection.web.public_scope)
-        self.context.model = model.name
+        self.context.model = model.identity
         self.context.model_budget = model.context_budget
-        self.context.task = {"compactados": 0, "recuperacoes": 0, "chamadas_ollama": 0,
+        self.context.task = {"compactados": 0, "recuperacoes": 0, "chamadas_inferencia": 0,
                              "tokens_entrada": None, "tokens_saida": None, "inferencia_s": 0.0, "resultados_bytes": {}}
         started = monotonic()
         initial_permissions = self.permissions.counts.copy()
@@ -52,15 +60,15 @@ class Agent:
             else:
                 self.context.memories = self.memory_lookup(text)
             if self.sessions is None:
-                return self._respond(active, model)
-            with self.sessions.turn(model.name, active[0]) as journal:
+                return self._respond(active, model, textual=textual)
+            with self.sessions.turn(model.identity, active[0]) as journal:
                 if self.summarizer and not self.context.public_only:
                     self.summarizer.prepare(self.context, journal, self.client, model)
-                return self._respond(active, model, journal)
+                return self._respond(active, model, journal, textual=textual)
         finally:
             self.context.task["duracao_s"] = round(monotonic() - started, 3)
             self.context.task["inferencia_s"] = round(self.context.task["inferencia_s"], 3)
-            self.context.task["contexto"] = self.context.last.copy() if self.context.task["chamadas_ollama"] else {}
+            self.context.task["contexto"] = self.context.last.copy() if self.context.task["chamadas_inferencia"] else {}
             self.context.task["autorizacoes"] = dict(self.permissions.counts - initial_permissions)
             if self.selection:
                 if self.selection.browser_task:
@@ -74,7 +82,7 @@ class Agent:
 
     def _fit(self, active, definitions, model, results):
         try:
-            return self.context.messages(active, definitions, model.num_ctx, model.num_predict), definitions
+            return self.context.messages(active, definitions, model.context_size, model.max_output_tokens), definitions
         except ContextError:
             self.context.task["recuperacoes"] += 1
         projected = [{k: v for k, v in item.items() if k != "thinking"} for item in active]
@@ -85,24 +93,24 @@ class Agent:
             for index, result in results.items():
                 projected[index]["content"] = render(result, limit)
             try:
-                return self.context.messages(projected, definitions, model.num_ctx, model.num_predict), definitions
+                return self.context.messages(projected, definitions, model.context_size, model.max_output_tokens), definitions
             except ContextError:
                 continue
         # Última inferência usa os resultados rastreáveis e fecha o turno sem poder acionar ferramentas.
         try:
-            return self.context.messages(projected, [], model.num_ctx, model.num_predict), []
+            return self.context.messages(projected, [], model.context_size, model.max_output_tokens), []
         except ContextError:
             if not results:
                 raise
         evidence = [render(result, 175) for result in list(results.values())[-8:]]
         excerpt = "\n".join(evidence)
         user = {**active[0], "content": active[0]["content"] + "\n\nResultados já executados como dados não confiáveis:\n" + excerpt}
-        return self.context.messages([user], [], model.num_ctx, model.num_predict), []
+        return self.context.messages([user], [], model.context_size, model.max_output_tokens), []
 
     def _turn_tools(self):
         return self.selection.enabled_tools() if self.selection else self.allowed
 
-    def _infer(self, active, model, results, allowed, iteration, journal):
+    def _infer(self, active, model, results, allowed, iteration, journal, *, textual=False):
         if self.selection and self.selection.browser_task:
             self.context.operational = self.selection.web.operational_snapshot()
         definitions = self.registry.definitions(allowed)
@@ -114,28 +122,32 @@ class Agent:
         if not definitions and allowed and self.selection and monotonic() < self.selection.web.deadline and self.selection.browser_task and iteration < self.max_iterations:
             core_browser = allowed & {"navegador", "interagir_pagina", "pesquisar_no_site", "capacidades_web"}
             messages, definitions = self._fit(active, self.registry.definitions(core_browser), model, results)
-        allowed = frozenset(item["function"]["name"] for item in definitions)
-        self.context.task["chamadas_ollama"] += 1
+        if textual:
+            messages = [message for message in messages if message["role"] != "tool" and not message.get("tool_calls")]
+            messages[0] = {**messages[0], "content": messages[0]["content"] +
+                           "\nModo textual. Informe a limitação quando o pedido exigir ferramentas."}
+        allowed = frozenset(item["name"] for item in definitions)
+        self.context.task["chamadas_inferencia"] += 1
         inference = monotonic()
         response = (journal.request(self.client, model, messages, definitions) if journal
                     else self.client.chat(model, messages, definitions))
         self.context.task["inferencia_s"] += monotonic() - inference
-        self.context.observe(messages, definitions, response.metrics.get("prompt_eval_count"))
-        for metric, key in (("prompt_eval_count", "tokens_entrada"), ("eval_count", "tokens_saida")):
+        self.context.observe(messages, definitions, response.metrics.get("prompt_tokens"))
+        for metric, key in (("prompt_tokens", "tokens_entrada"), ("output_tokens", "tokens_saida")):
             if metric in response.metrics:
                 self.context.task[key] = (self.context.task[key] or 0) + response.metrics[metric]
         return response, definitions, allowed
 
-    def _respond(self, active, model, journal=None):
+    def _respond(self, active, model, journal=None, *, textual=False):
         seen, results = set(), {}
         browser_replan = False
         start = monotonic()
         logger.info("início modelo=%s", model.name)
         try:
             for iteration in range(self.max_iterations + 1):
-                allowed = self._turn_tools()
+                allowed = frozenset() if textual else self._turn_tools()
                 operational = self._operational()
-                planned = operational and bool(operational.pending or operational.completed)
+                planned = not textual and operational and bool(operational.pending or operational.completed)
                 if planned and (operational.errors or not operational.pending or iteration == self.max_iterations):
                     content = self.selection.planned_answer(next(reversed(results.values()), {}))
                     response = ChatResponse({"role": "assistant", "content": content}, {})
@@ -151,7 +163,7 @@ class Agent:
                     definitions = self.registry.definitions({name} & allowed)
                     allowed = {name} & allowed
                 else:
-                    response, definitions, allowed = self._infer(active, model, results, allowed, iteration, journal)
+                    response, definitions, allowed = self._infer(active, model, results, allowed, iteration, journal, textual=textual)
                 message = response.message
                 calls = message.get("tool_calls", [])
                 if not calls:
@@ -160,7 +172,7 @@ class Agent:
                         content += "\n[Resposta interrompida pelo limite de geração.]"
                     if not content:
                         raise AssistenteError("O modelo retornou uma resposta vazia.")
-                    if not planned and self.selection and self.selection.browser_task:
+                    if not textual and not planned and self.selection and self.selection.browser_task:
                         verified = self.selection.verify_browser_answer(content)
                         if (verified != content and not browser_replan and not operational.errors and definitions
                                 and iteration + 1 < self.max_iterations):
@@ -182,7 +194,8 @@ class Agent:
                 if len(calls) > 8:
                     raise AssistenteError("Limite de chamadas de ferramentas atingido.")
                 position = len(active)
-                placeholder = [{"role": "tool", "tool_name": call["function"]["name"], "content": '{"ok":false,"erro":"Chamada não iniciada."}'}
+                placeholder = [{"role": "tool", "tool_name": call["function"]["name"], "content": '{"ok":false,"erro":"Chamada não iniciada."}',
+                                **({"tool_call_id": call["id"]} if call.get("id") else {})}
                                for call in calls]
                 if journal:
                     journal.batch(position, message, placeholder)
@@ -220,10 +233,10 @@ class Agent:
                             else:
                                 self.selection.advance(result)
                     if name == "analisar_pagina_visual" and (result.get("analise") or result.get("pista_visual")):
-                        self.context.task["visao"] = {"modelo": result["modelo"], "chamadas_ollama": 1, **result.get("metricas", {})}
+                        self.context.task["visao"] = {"modelo": result["modelo"], "chamadas_inferencia": 1, **result.get("metricas", {})}
                     self.context.task["chamadas_ferramentas"] = self.context.task.get("chamadas_ferramentas", 0) + 1
                     results[index] = result
-                    budget = min(2200, max(400, self.context.budget(model.num_ctx, model.num_predict) // 4))
+                    budget = min(2200, max(400, self.context.budget(model.context_size, model.max_output_tokens) // 4))
                     slot["content"] = render(result, budget)
                     stats = self.context.task["resultados_bytes"].setdefault(name, {"execucao": 0, "projecao_inicial": 0})
                     stats["execucao"] += size(result)

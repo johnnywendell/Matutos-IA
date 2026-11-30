@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from browser.service import BrowserService
 from browser.vision import VisionService
+from core.config_io import read_object
 from core.exceptions import ToolError
 from core.operational_context import OperationalContext, mentions
 from core.privacy import SECRET
@@ -29,7 +30,7 @@ class WebService:
     def __init__(self, config, root, client, models, session_service, confirm, *, temporary=False):
         validate_config(config, models)
         catalog = root / "config/sites.json"
-        self.sites = json.loads(catalog.read_text()) if catalog.is_file() else {}
+        self.sites = read_object(catalog) if catalog.is_file() else {}
         self.operational = OperationalContext()
         self.draft = None
         self.search_page = None
@@ -44,8 +45,8 @@ class WebService:
         self.temporary, self.enabled = temporary, config["enabled"]
         self.repository = WebRepository(session_service.sessions) if session_service else None
         policy = NetworkPolicy(config["local_test_origins"])
-        if any(port == getattr(client, "port", 11434) for _, _, port in policy.local):
-            raise ValueError("A porta do Ollama não é permitida na lista de testes web.")
+        if any(port in (client.local_ports if hasattr(type(client), "local_ports") else {11434}) for _, _, port in policy.local):
+            raise ValueError("Uma porta de inferência não é permitida na lista de testes web.")
         self.http = HTTPClient(policy, config["timeout"], config["max_response_bytes"])
         providers = {"ddgs": DDGSProvider(), "wikimedia": WikimediaProvider(self.http), "github": GitHubProvider(self.http)}
         self.searcher = SearchManager([providers[key] for key in config["providers"]], timeout=config["timeout"])
@@ -58,7 +59,7 @@ class WebService:
                                       channel=config.get("browser_channel"), viewport=config.get("browser_viewport"),
                                       locale=config.get("browser_locale", "pt-BR"),
                                       accept_native_network_risk=native_consent)
-        self.vision = VisionService(client, config["visual_model"], models)
+        self.vision = VisionService(client, config.get("visual_model"), models)
         self.downloads = Downloads(self.http, root / config["downloads"], config["max_download_bytes"])
         self.reports = root / config["reports"]
         self.profiles = root / config["profiles"]
@@ -596,7 +597,7 @@ def validate_config(config, models):
             raise ValueError(f"Limite de fontes inválido em {name}.")
     if type(config["cache_seconds"]) is not int or not 0 <= config["cache_seconds"] <= 300:
         raise ValueError("Duração de cache inválida.")
-    if config["browser_engine"] not in {"chromium", "firefox"} or config["visual_model"] not in models:
+    if config["browser_engine"] not in {"chromium", "firefox"} or ("visual_model" in config and config["visual_model"] not in models):
         raise ValueError("Navegador ou modelo visual inválido.")
     providers = config["providers"]
     if (not isinstance(providers, list) or any(name not in ("ddgs", "wikimedia", "github") for name in providers)
