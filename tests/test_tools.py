@@ -2,6 +2,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from core.exceptions import ToolError
@@ -14,6 +15,19 @@ from tools.terminal import prepare_command, run_command, terminal_tool
 
 
 class ToolsTest(unittest.TestCase):
+    def test_downloads_alias_uses_existing_xdg_directory(self):
+        from environment.user_dirs import desktop_directory
+
+        with TemporaryDirectory() as folder:
+            target = Path(folder)
+            with patch("environment.user_dirs.subprocess.run", return_value=Mock(stdout=str(target) + "\n")):
+                for alias in ("@downloads", "Downloads", "downloads", "~/downloads"):
+                    self.assertEqual(desktop_directory(alias), target)
+            for path, state in ((str(target / "missing"), "caminho_inexistente"), ("", "caminho_invalido")):
+                with self.assertRaises(ToolError) as exc:
+                    desktop_directory(path)
+                self.assertEqual(exc.exception.state, state)
+
     def test_urls(self):
         for url in ("https://example.org/a?b=c", "http://localhost:8080", "https://[::1]/"):
             self.assertEqual(validate_url(url), url)

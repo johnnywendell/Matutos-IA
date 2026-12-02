@@ -2,14 +2,24 @@
 import json
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument, QTextDocumentFragment, QTextOption
+from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument, QTextDocumentFragment, QTextFrameFormat, QTextOption
 from PySide6.QtWidgets import QApplication, QMessageBox, QTextBrowser, QPlainTextEdit
 
 from core.privacy import scrub
+from .administration import terminal_text
 
 
 def details(value):
-    return json.dumps(scrub(value), ensure_ascii=False, indent=2)
+    def clean(item):
+        if isinstance(item, str):
+            return terminal_text(item)
+        if isinstance(item, dict):
+            return {clean(key): clean(field) for key, field in item.items()}
+        if isinstance(item, (list, tuple)):
+            return [clean(field) for field in item]
+        return item
+
+    return json.dumps(clean(scrub(value)), ensure_ascii=False, indent=2)
 
 
 class Composer(QPlainTextEdit):
@@ -27,6 +37,8 @@ class Transcript(QTextBrowser):
     def __init__(self):
         super().__init__()
         self.cards = []
+        self.responses = []
+        self.expanded = {}
         self.setOpenLinks(False)
         self.setOpenExternalLinks(False)
         self.anchorClicked.connect(self.activate)
@@ -39,16 +51,22 @@ class Transcript(QTextBrowser):
     def reset(self):
         self.clear()
         self.cards.clear()
+        self.responses.clear()
+        self.expanded.clear()
 
     def append_entry(self, title, body="", *, markdown=False, card=None):
+        title, body = terminal_text(title), terminal_text(body)
         scrollbar = self.verticalScrollBar()
         bottom = scrollbar.maximum() - scrollbar.value() < 24
         position = scrollbar.value()
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
-        if not self.document().isEmpty():
-            cursor.insertBlock()
-            cursor.insertBlock()
+        frame_style = QTextFrameFormat()
+        frame_style.setPadding(10)
+        frame_style.setTopMargin(8)
+        frame_style.setBackground(self.palette().alternateBase() if title.startswith("Você") or card else self.palette().base())
+        frame = cursor.insertFrame(frame_style)
+        cursor = frame.firstCursorPosition()
         heading = QTextCharFormat()
         heading.setFontWeight(650)
         if title.startswith("Você"):
@@ -58,8 +76,15 @@ class Transcript(QTextBrowser):
             heading.setAnchorHref(f"assistente-tool:{len(self.cards)}")
             heading.setFontUnderline(True)
             heading.setForeground(self.palette().link())
-            self.cards.append(card)
+            self.cards.append((frame, card))
         cursor.insertText(title, heading)
+        if markdown and body:
+            copy = QTextCharFormat()
+            copy.setAnchor(True)
+            copy.setAnchorHref(f"assistente-copy:{len(self.responses)}")
+            copy.setForeground(self.palette().link())
+            self.responses.append(body)
+            cursor.insertText("   Copiar resposta", copy)
         if body:
             cursor.insertBlock()
             cursor.setCharFormat(QTextCharFormat())
@@ -77,7 +102,7 @@ class Transcript(QTextBrowser):
                         fragment = iterator.fragment()
                         if fragment.charFormat().isImageFormat():
                             images.append((fragment.position(), fragment.length()))
-                        elif fragment.charFormat().anchorHref().lower().startswith("assistente-tool:"):
+                        elif fragment.charFormat().anchorHref().lower().startswith(("assistente-tool:", "assistente-copy:")):
                             internal_links.append((fragment.position(), fragment.length()))
                         iterator += 1
                     block = block.next()
@@ -99,11 +124,22 @@ class Transcript(QTextBrowser):
                 cursor.insertText(body)
         scrollbar.setValue(scrollbar.maximum() if bottom else position)
 
+    def createMimeDataFromSelection(self):
+        from PySide6.QtCore import QMimeData
+
+        data = QMimeData()
+        data.setText(self.textCursor().selection().toPlainText())
+        return data
+
     def activate(self, url):
-        if url.scheme() == "assistente-tool":
+        if url.scheme() == "assistente-copy":
+            offset = url.path()
+            if offset.isdecimal() and int(offset) < len(self.responses):
+                QApplication.clipboard().setText(self.responses[int(offset)])
+        elif url.scheme() == "assistente-tool":
             offset = url.path()
             if offset.isdecimal() and int(offset) < len(self.cards):
-                self.show_details(self.cards[int(offset)])
+                self.toggle_details(int(offset))
         elif url.scheme() in ("http", "https") and url.host():
             box = QMessageBox(QMessageBox.Icon.Information, "Link externo", scrub(url.toDisplayString()), parent=self)
             box.setTextFormat(Qt.TextFormat.PlainText)
@@ -113,16 +149,16 @@ class Transcript(QTextBrowser):
             if box.clickedButton() == copy:
                 QApplication.clipboard().setText(scrub(url.toString()))
 
-    def show_details(self, card):
-        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Detalhes da ferramenta")
-        dialog.resize(680, 460)
-        layout = QVBoxLayout(dialog)
-        view = QPlainTextEdit(details(card))
-        view.setReadOnly(True)
-        layout.addWidget(view)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        dialog.exec()
+    def toggle_details(self, index):
+        frame, card = self.cards[index]
+        cursor = frame.lastCursorPosition()
+        if index in self.expanded:
+            start = self.expanded.pop(index)
+            cursor.setPosition(start.position(), QTextCursor.MoveMode.KeepAnchor)
+            cursor.removeSelectedText()
+        else:
+            start = QTextCursor(cursor)
+            start.setKeepPositionOnInsert(True)
+            self.expanded[index] = start
+            cursor.insertBlock()
+            cursor.insertText(details(card), QTextCharFormat())

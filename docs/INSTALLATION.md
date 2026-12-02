@@ -1,91 +1,115 @@
-# Instalação do Harness no Linux
+# Instalação no Linux
 
-Use Python 3.11 ou superior. A instalação padrão inclui Qt Widgets e reconhecimento de voz. O terminal funciona em ambiente headless e inicializa os componentes de voz quando solicitado. Para conversar, configure um endpoint Ollama ou OpenAI-compatible acessível e um modelo já oferecido pelo serviço.
+O MVP 0.8.0 é experimental. O Harness pode abrir a CLI e, com o extra gráfico, a GUI sem um modelo selecionado. A conversa precisa de um servidor de inferência e de um modelo previamente disponível nesse servidor.
 
-## Instalação por usuário
+## 1. Prepare o sistema
 
-Dentro de um checkout, com pipx disponível:
+Use Python 3.14 ou 3.11 para reproduzir a validação deste MVP. O projeto declara Python 3.11 ou posterior e o pip seleciona wheels compatíveis. A [matriz de validação](RELEASE-001.md) mostra quais combinações foram executadas. Use um Python com `venv` e `pip` e um Linux com glibc. O wheel Qt x86-64 resolvido nos testes exige glibc 2.34 ou posterior.
+
+O pip instala bibliotecas Python no ambiente virtual. O Python do sistema, Git, bibliotecas gráficas e PortAudio vêm da distribuição. Se precisar dos componentes nativos abaixo, peça ao administrador para executar o comando correspondente. Estes são exemplos de preparação por família. Confira os nomes dos pacotes e as versões do Python na sua distribuição antes de instalar.
+
+| Família | Preparação nativa para desktop, áudio e venv |
+| --- | --- |
+| Arch e Manjaro | `pacman -S git python portaudio xcb-util-cursor libxkbcommon-x11 wayland libglvnd` |
+| Debian e Ubuntu | `apt install git python3 python3-venv libportaudio2 libxcb-cursor0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1` |
+| Fedora | `dnf install git python3 portaudio xcb-util-cursor libxkbcommon-x11 wayland-libs libglvnd-egl libglvnd-glx` |
+
+Para X11, o plugin Qt usa XCB e as bibliotecas associadas. O diagnóstico mostra quais bibliotecas estão faltando. No Wayland, execute dentro da sessão gráfica, com a biblioteca cliente Wayland disponível. O Harness tenta Wayland e X11 quando ambos estão anunciados. Em servidor sem desktop, use a CLI sem `--gui`. `QT_QPA_PLATFORM=offscreen` serve para testes. Ferramentas de desktop podem usar GIO e xdg-utils da distribuição. Uma máquina sem microfone pode usar texto, diagnóstico e, com pesos locais, transcrição de WAV. GPU NVIDIA e CUDA são opcionais. A ativação Matuto usa CPU. [Requisitos Linux do Qt](https://doc.qt.io/qtforpython-6/overviews/qtdoc-linux-requirements.html)
+
+## 2. Clone e instale
+
+Após publicação, copie a URL HTTPS do GitHub e use-a no lugar de `URL_DO_REPOSITORIO`.
 
 ```sh
-pipx install .
-assistente --version
-assistente setup
-assistente doctor --details
+git clone URL_DO_REPOSITORIO assistente-ia
+cd assistente-ia
+python3 --version
+python3 -m venv .venv
+.venv/bin/python -m pip install ".[full]"
+.venv/bin/assistente setup --non-interactive
+.venv/bin/assistente doctor
 ```
 
-Com os módulos opcionais, use `pipx install '.[full]'`. Em um ambiente virtual dedicado:
+Execute o setup inicial em um diretório de configuração novo. Rode `.venv/bin/assistente setup` para revisar uma instalação existente, com confirmação e backup. Caso queira apenas a CLI, use `.venv/bin/python -m pip install .`. Os extras são `gui`, `voice`, `internet`, `browser` e `pdf`. Para desenvolvimento e empacotamento, use `.venv/bin/python -m pip install -e ".[dev]"`.
+
+### Chromium opcional
+
+O extra `browser` instala a biblioteca Python e o driver Playwright. Se usar o Chromium gerenciado, instale o binário no mesmo cache que o Harness. A linha abaixo usa o caminho XDG padrão. Se você configurou outro cache ou `browser_binaries`, consulte `doctor` e use o caminho efetivo. Primeiro use `--dry-run` para conferir os destinos.
 
 ```sh
-python3 -m venv ~/.local/share/assistente-venv
-~/.local/share/assistente-venv/bin/python -m pip install .
-~/.local/share/assistente-venv/bin/assistente setup
+PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/assistente-ia/playwright" .venv/bin/python -m playwright install --dry-run chromium
+PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/assistente-ia/playwright" .venv/bin/python -m playwright install chromium
 ```
 
-O mesmo instalador aceita o arquivo `assistente_ia-0.7.0-py3-none-any.whl` no lugar de `.`. Com o módulo de desenvolvimento `build` disponível, use `python -m build` para gerar wheel e sdist. Para validar a independência do checkout, instale o wheel em um ambiente virtual novo e rode seu comando a partir de outro diretório.
+Se as bibliotecas de sistema estiverem faltando, consulte a lista de sistemas suportados pelo Playwright. Em Debian ou Ubuntu suportado, o administrador pode usar `.venv/bin/python -m playwright install-deps chromium` sob seu controle. Em Arch/Manjaro e Fedora, use o gerenciador local e os diagnósticos do Playwright. Escolha Chromium no `setup` interativo para revisar o aceite de rede nativa. A leitura HTTP do Harness tem política própria e pode ser usada separadamente. [Instalação de navegadores Playwright](https://playwright.dev/python/docs/browsers)
 
-Confira o destino de `command -v assistente` antes de instalar com pipx. Se o comando já estiver ocupado, use o caminho completo do ambiente virtual dedicado. Se escolher trocar o atalho, preserve o anterior sob outro nome antes de expor o console novo. O pipx informa o diretório de exposição e o ajuste de PATH necessário. Confirme que o terminal encontra o console esperado com `command -v assistente` e `assistente doctor`.
+## 3. Prepare o provedor por fora do Harness
 
-## Modos e caminhos
+Instale o Ollama pelo procedimento oficial para Linux, caso seja o provedor que você escolheu. Inicie a instância local conforme sua instalação. Se o serviço já estiver ativo, passe direto para `ollama list`. Escolha uma tag compatível com sua memória e, para uso de ferramentas, com suporte a chamadas de funções. Verifique os termos do modelo. [Instalação oficial do Ollama no Linux](https://docs.ollama.com/linux)
 
-| Área | Desenvolvimento | Instalado |
+```sh
+ollama serve
+```
+
+Em outro terminal, use os comandos abaixo, trocando `MODELO:TAG` pela escolha do operador. O comando `pull` realiza o download explicitamente no Ollama.
+
+```sh
+ollama pull MODELO:TAG
+ollama list
+.venv/bin/assistente doctor --providers
+.venv/bin/assistente models refresh
+```
+
+O setup padrão cria uma entrada local em `http://127.0.0.1:11434`, sem escolher modelo. Use **Consultar modelos** na GUI ou `/models refresh` no terminal e selecione um retorno pelo seletor ou `/model ollama_local/MODELO:TAG`. Para salvar um modelo principal, execute `.venv/bin/assistente setup`, mantenha o provedor e revise a seleção para a responsabilidade `default`. Para endereço local personalizado, escolha `ollama-local` no setup e informe a URL incluindo a porta. Configurações de servidores compatíveis e HTTPS remoto exigem as permissões existentes. Consulte [configuração dos provedores](CONFIGURATION.md).
+
+O diagnóstico padrão é local. `doctor --providers` e a consulta explícita de modelos fazem requisições aos catálogos configurados para descoberta. A consulta distingue conexão recusada, timeout, resposta sem modelos e modelos configurados que sumiram do catálogo. Ela consulta o endpoint de listagem. [API de modelos do Ollama](https://docs.ollama.com/api/tags)
+
+## 4. Execute
+
+```sh
+.venv/bin/assistente
+.venv/bin/assistente --gui
+.venv/bin/python main.py --mode installed
+.venv/bin/python main.py --mode installed --gui
+```
+
+O console instalado funciona a partir de qualquer diretório usando o caminho absoluto do executável do venv. Também é possível chamar `main.py` por caminho absoluto. `--mode installed` usa os diretórios XDG independentemente da configuração de checkout existente. Um checkout contendo ajustes de desenvolvimento em `config/settings.json` mantém o modo de desenvolvimento como padrão de `main.py`. O comando instalado sempre usa XDG por padrão.
+
+| Área | Modo instalado | Desenvolvimento explícito |
 | --- | --- | --- |
-| Entrada padrão | `venv/bin/python main.py` ou `scripts/assistente` | Console `assistente` do pacote |
-| Configuração | `config/` | `${XDG_CONFIG_HOME:-~/.config}/assistente-ia/` |
-| Dados | `data/` | `${XDG_DATA_HOME:-~/.local/share}/assistente-ia/` |
-| Estado | `logs/` | `${XDG_STATE_HOME:-~/.local/state}/assistente-ia/` |
-| Cache | `data/` | `${XDG_CACHE_HOME:-~/.cache}/assistente-ia/` |
+| Configuração | `${XDG_CONFIG_HOME:-~/.config}/assistente-ia` | `config/` |
+| Dados, sessões e pesos locais | `${XDG_DATA_HOME:-~/.local/share}/assistente-ia` | `data/` |
+| Estado, logs e backups de configuração | `${XDG_STATE_HOME:-~/.local/state}/assistente-ia` | `logs/` |
+| Cache e binários Playwright | `${XDG_CACHE_HOME:-~/.cache}/assistente-ia` | `data/` |
 
-As opções `--mode development` e `--mode installed` selecionam explicitamente o modo. Use o checkout para executar em desenvolvimento. Opções como `--config-dir /caminho/absoluto` prevalecem sobre o modo e as variáveis XDG. As outras opções são `--data-dir`, `--state-dir` e `--cache-dir`. XDG vazio ou relativo usa o padrão Linux. Use diretórios dedicados e distintos na instalação. O diretório atual serve para interpretar argumentos de origem explícitos como `restore ./backup`.
+As opções `--config-dir`, `--data-dir`, `--state-dir` e `--cache-dir` aceitam caminhos absolutos dedicados. Use diretórios próprios, graváveis, fora de links simbólicos para áreas do runtime. Os diretórios de execução são criados conforme a necessidade. Os templates da instalação ficam em `config/distribution/` no código-fonte e no pacote `assistente_defaults` no wheel. A instalação via pip não sobrescreve JSONs do operador.
 
-O diretório de dados contém SQLite, downloads, relatórios e perfis dedicados. O estado instalado usa `logs/` para o log operacional e `backups/` para snapshots. Binários Playwright gerenciados ficam no cache, a menos que o operador configure outro caminho. As pesquisas e sondagens estáticas atuais usam caches em memória. Os diretórios são criados conforme o uso. Sessões temporárias evitam persistir histórico, memória e log de execução. Artefatos explicitamente solicitados e autorizados seguem a política de suas operações.
+### Áudio e modelos externos
 
-Em modo instalado, uma instalação normal tem código próprio. `pip install -e .` é uma escolha de desenvolvimento que carrega código do checkout. A entrada de console de uma instalação editável continua adotando XDG por padrão. Para experimentar o checkout com configuração própria, prefira chamar `main.py`.
+`.venv/bin/assistente voice status` verifica o PortAudio, entradas, runtime ONNX e arquivos do Whisper e do Matuto. O extra `voice` instala bibliotecas Python. Os modelos de conversa ficam no provedor. Os pesos de transcrição e de detecção precisam vir de fonte autorizada e ficam nos dados do usuário, fora do venv. Para instalar pesos, testar um WAV e habilitar Matuto, consulte o [guia de voz](VOICE.md).
 
-## Setup e operação
+## 5. Empacote, atualize ou desinstale
 
-O setup permite cadastrar provedor, escolher modelo por responsabilidade, selecionar perfil, revisar módulos, definir navegador e revisar políticas. A descoberta consulta a instância selecionada somente após confirmação. Novas instalações começam com configuração segura e sem modelo ativo. Use `assistente setup --non-interactive` para aplicar esse ponto de partida ou acrescente `--from-config /caminho/absoluto` para arquivos preparados. Inclua os JSONs centrais e os prompts referenciados. Preferências opcionais de voz e GUI assumem seus padrões quando ausentes. Autorizações de provedor remoto e navegador nativo devem estar declaradas explicitamente nos arquivos preparados.
-
-Uma configuração existente é revisada em modo interativo. O resumo precede a gravação e a aplicação preserva os arquivos existentes em um backup privado. O arquivo `settings.json` indica o esquema. Configurações incompatíveis exigem correção manual antes da reconfiguração.
+Com o extra `dev` instalado, gere os artefatos com `.venv/bin/python -m build`. Para validar a instalação do wheel em outro venv, use:
 
 ```sh
-assistente config path
-assistente config validate
-assistente providers
-assistente models
-assistente models refresh
-assistente doctor --details
+python3 -m venv .venv-wheel
+.venv-wheel/bin/python -m pip install "dist/assistente_ia-0.8.0-py3-none-any.whl[full]"
+.venv-wheel/bin/python -m pip check
+.venv-wheel/bin/assistente --version
 ```
 
-A consulta `models refresh` usa somente as instâncias com descoberta habilitada. Revise `providers.json` e `models.json` antes de consultar endpoints remotos. Veja [configuração manual](CONFIGURATION.md) e [políticas de operação](PERMISSIONS.md).
+Para atualizar a partir de um checkout revisado, faça primeiro um backup e execute `.venv/bin/python -m pip install --upgrade ".[full]"`. Confira com `.venv/bin/assistente config validate` e `.venv/bin/assistente doctor`. Consulte o [guia de backup e migração](BACKUP.md) antes de trocar de esquema ou migrar configurações preexistentes.
 
-## Extras
+Para desinstalar apenas o Harness do venv, execute `.venv/bin/python -m pip uninstall assistente-ia`. O ambiente dedicado pode ser removido separadamente quando o operador decidir. Dados XDG, pesos externos, backups, o Ollama e caches do navegador exigem decisões separadas.
 
-| Extra | Dependências diretas | Capacidade |
-| --- | --- | --- |
-| `internet` | DDGS, Beautiful Soup, Trafilatura | Pesquisa DDGS e extração HTML |
-| `browser` | Playwright | Navegador controlado |
-| `pdf` | PyMuPDF | Leitura e renderização de PDF |
-| `voice` | SoundDevice, Faster Whisper, CTranslate2, PyAV e NumPy | Captura e STT local |
-| `full` | Agrega os quatro extras | Conjunto completo |
+## Solução de problemas
 
-Wikimedia, GitHub e o cliente HTTP têm implementação com a biblioteca padrão. Desktop e terminal usam aplicativos e utilitários Linux detectados sob demanda. Visão usa um modelo compatível e a fonte da imagem disponível. Navegador gerenciado exige instalação explícita dos binários no caminho configurado em `browser_binaries`. Consulte [navegador](BROWSER.md) e [internet](INTERNET.md).
-
-## Atualização e recuperação
-
-Guarde um snapshot antes de atualizar. Use `pipx upgrade assistente-ia` se o pipx conservar acesso à origem registrada. Para outro wheel local, instale a nova versão com o ambiente Python dedicado usando `python -m pip install --upgrade /caminho/novo.whl`. Para o checkout, atualize o código pelo seu fluxo Git e reinstale os extras apenas quando as dependências mudarem. Use `doctor` e `config validate` após a troca. Se o diagnóstico indicar evolução do esquema, revise com `setup`. Preserve um wheel anterior para recuperação e use o snapshot se a versão anterior exigir outro esquema.
-
-Use `pipx uninstall assistente-ia` ou `/caminho/venv/bin/python -m pip uninstall assistente-ia` para desinstalar o pacote. Configuração, banco, logs, cache e demais dados do Harness ficam fora do ambiente Python.
-
-A instalação de desenvolvimento pode ser copiada para destinos novos com `assistente migrate ~/assistente-ia --dry-run`. Veja o [guia de dados](BACKUP.md) para conferir arquivos, conflitos e as opções de cópia.
-
-## Reproduzir a validação
-
-Execute `venv/bin/python -m unittest discover -s tests -v`, `python -m pip check` no ambiente instalado e `git diff --check` no checkout. Para testar a primeira execução, aponte as quatro variáveis XDG para diretórios absolutos novos, entre em uma pasta fora do checkout e execute `setup --non-interactive`, `doctor --details` e `config validate` pelo console do ambiente de teste.
-
-As integrações opcionais usam `OLLAMA_INTEGRATION=1` para um Ollama local com modelo já disponível, `BROWSER_INTEGRATION=1` para Chromium gerenciado e fixtures em loopback, e `WEB_INTEGRATION=1` para serviços e arquivos públicos. Confira os roteiros do [README](../README.md) antes de ativá-las. Um ambiente com variáveis gráficas removidas verifica o fluxo headless no Linux em uso. Repita separadamente nas distribuições e arquiteturas que pretende suportar.
-
-Use `assistente skills` após o setup para conferir a instalação padrão e as limitações locais de cada capacidade. Consulte [Skills](SKILLS.md).
-
-## Extra de voz
-
-A instalação padrão declara `PySide6-Essentials`, `sounddevice`, `faster-whisper` e `numpy`. O primeiro disponibiliza `PySide6.QtWidgets` com Shiboken, e Faster Whisper resolve CTranslate2, PyAV e ONNX Runtime. `voice` permanece como alias de compatibilidade e `full` adiciona as capacidades opcionais de internet, navegador e PDF. PortAudio e as bibliotecas da plataforma gráfica são dependências nativas. O wheel inclui os templates `voice.json` e `gui.json`. Os pesos do STT são gerenciados à parte. Consulte [interface gráfica](GUI.md) e [voz](VOICE.md).
+| Sintoma | Verificação |
+| --- | --- |
+| O pip recusa a versão do Python ou compila uma biblioteca | Confira `python3 --version` e a arquitetura. Recrie o venv com Python 3.14 e uma combinação com wheels disponíveis. |
+| A GUI falha ao carregar o Qt | Execute `.venv/bin/assistente doctor`. Confira o extra `gui`, a sessão Wayland/X11 e as bibliotecas apontadas na tentativa do plugin. |
+| PortAudio ausente ou sem entradas | Confira a biblioteca nativa, o dispositivo padrão e a sessão de áudio em `.venv/bin/assistente voice status`. Use a captura WAV para verificar o STT separadamente. |
+| Ollama indisponível, sem modelos ou com modelo removido | Confira porta e serviço com `doctor --providers`. Use `ollama list` e atualize o catálogo após disponibilizar ou selecionar um modelo. |
+| Playwright está instalado e o binário aparece como ausente | Confira o valor de `PLAYWRIGHT_BROWSERS_PATH` usado na instalação, a revisão do navegador e as bibliotecas do sistema. |
+| Setup recusa o diretório ou a escrita | Use o caminho informado em `.venv/bin/assistente config path`. Valide propriedade, permissão, XDG e ausência de links simbólicos. Use o setup interativo para preservar preferências. |

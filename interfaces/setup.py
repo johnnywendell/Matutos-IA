@@ -72,7 +72,7 @@ def inference(config, folder):
         discover_now = yes("Consultar a lista e as capacidades do modelo principal no provedor selecionado?")
         if discover_now:
             registry.discovery = {name: name == instance for name in registry.instances}
-            errors = catalog.refresh()
+            errors = catalog.refresh(timeout=4)
             if errors:
                 print("A descoberta falhou. Confira o serviço e o endpoint em uso.")
             print("Modelos retornados:", ", ".join(sorted(catalog.installed.get(instance, ()))) or "nenhum")
@@ -235,7 +235,7 @@ def setup(paths, *, non_interactive=False, source=None, configure_voice=False):
         print(f"Backup de configuração: {previous}")
     print("Configuração válida. Execute assistente doctor.")
     if model is None:
-        print("O chat exige um modelo principal. Execute setup novamente para configurá-lo.")
+        print("Use /models refresh no terminal ou Consultar modelos na GUI para escolher um modelo. Execute setup interativo para salvar um modelo padrão.")
     else:
         print("Execute assistente para usar o terminal ou assistente --gui para abrir a janela.")
     return 0

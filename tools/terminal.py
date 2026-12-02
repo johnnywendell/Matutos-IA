@@ -1,5 +1,5 @@
 from functools import partial
-from pathlib import Path
+from environment.user_dirs import directory
 
 from core.process import executable, run_command
 from core.exceptions import ToolError
@@ -7,16 +7,6 @@ from core.permissions import Policy, Risk
 from core.tool_registry import Tool, object_schema
 
 COMMANDS = {("uname", "-a"), ("uname", "-r"), ("nproc",), ("uptime",), ("free", "-h")}
-
-
-def directory(value: str) -> Path:
-    try:
-        path = Path(value).expanduser().resolve(strict=True)
-        if path.is_dir():
-            return path
-    except (OSError, RuntimeError, ValueError):
-        pass
-    raise ToolError("Informe uma pasta existente.")
 
 
 def prepare_command(args: dict) -> dict:

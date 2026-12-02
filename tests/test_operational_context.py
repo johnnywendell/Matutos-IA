@@ -17,7 +17,7 @@ from core.permissions import Permissions
 from core.results import render
 from core.tool_registry import ToolRegistry
 from internet.service import WebService
-from core.runtime import ROOT, read_config
+from harness_fixture import BROWSER_BINARIES, ROOT, read_config
 from tools.web import WebSelection, tools_for
 
 MODEL = Model("qwen3.5:9b", .2, 8192, 4096, 0, False)
@@ -29,6 +29,7 @@ class OperationalFixture(unittest.TestCase):
         self.client = Mock()
         self.web = WebService({**read_config("config/internet.json"), "accept_native_network_risk": True}, ROOT, self.client, {"9b": MODEL}, None,
                               self.permissions, temporary=True)
+        self.web.browser.binaries = BROWSER_BINARIES
         self.web.browser.headless = True
         self.web.browser.channel = None
         self.registry = ToolRegistry()
@@ -50,6 +51,30 @@ class OperationalFixture(unittest.TestCase):
 
 
 class OperationalTest(OperationalFixture):
+    def test_simple_open_desktop_and_fresh_turn_after_browser_failure(self):
+        from core.permissions import Policy, Risk
+        from core.tool_registry import Tool, object_schema
+
+        run = Mock(return_value={"ok": True, "estado": "solicitacao_enviada"})
+        self.registry.register(Tool("abrir_site", "Abre no navegador padrão.",
+                                    object_schema({"url": {"type": "string"}}, ("url",)),
+                                    run, "desktop", Risk.WEB, Policy.ALLOW))
+        self.agent.allowed |= {"abrir_site"}
+        call = {"function": {"name": "abrir_site", "arguments": {"url": "https://www.youtube.com/"}}}
+        self.client.chat.side_effect = [ChatResponse({"role": "assistant", "content": "", "tool_calls": [call]}, {}),
+                                        ChatResponse({"role": "assistant", "content": "Solicitação enviada."}, {}),
+                                        ChatResponse({"role": "assistant", "content": "Olá!"}, {})]
+        self.web.browser.browse = Mock(side_effect=ToolError("Indisponível"))
+        self.assertEqual(self.agent.respond("abra o youtube para mim", MODEL), "Solicitação enviada.")
+        run.assert_called_once_with(url="https://www.youtube.com/")
+        self.web.browser.browse.assert_not_called()
+        self.assertIn("Etapa pendente", self.agent.respond("Abra o YouTube no navegador controlado.", MODEL))
+        self.assertEqual(self.agent.respond("ola", MODEL), "Olá!")
+        messages = self.client.chat.call_args.args[1]
+        self.assertEqual(messages[-1]["content"], "ola")
+        self.assertFalse(self.web.operational.pending)
+        self.assertEqual(self.agent.context.operational, {})
+
     def test_known_sites_compound_policy_and_failure(self):
         self.web.browser.browse = Mock(side_effect=ToolError("Indisponível"))
         answer = self.agent.respond("Abra o YouTube e pesquise nele jogos MMORPG.", MODEL)

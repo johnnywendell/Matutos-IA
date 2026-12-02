@@ -15,5 +15,17 @@
   "beam_size": 5,
   "hotwords": [],
   "initial_prompt": "",
-  "stt_vad": "off"
+  "stt_vad": "off",
+  "wake": {
+    "enabled": false,
+    "model": "models/wake/matuto-0.3.0",
+    "threshold": 0.975,
+    "consecutive": 3,
+    "end_silence_ms": 900,
+    "start_timeout_s": 5,
+    "max_duration_s": 30,
+    "activation_sound": false,
+    "capture_sound": false,
+    "auto_submit": true
+  }
 }

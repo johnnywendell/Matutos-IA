@@ -68,3 +68,12 @@ No MVP 0.6.1, `voice/settings.py` concentra catálogo, seleção e preferências
 ## Interface desktop
 
 `interfaces/gui/application.py` inicia Qt sob demanda. `controller.py` mantém um worker proprietário do runtime, das operações de sessão e dos recursos de voz e navegador. CLI e GUI usam `core.conversation.Conversation` para seleção e geração de modelo, retomada e alteração de sessão. O worker invoca `Agent.interact` e usa eventos para atualizar a janela. O diário SQLite e suas conexões de vida curta continuam sob os serviços existentes. A apresentação só recebe dados e decisões correlacionadas. Consulte [contratos de interação](INTERFACES.md) e [operação da GUI](GUI.md).
+
+
+## Central administrativa
+
+A central Qt solicita dados e operações ao mesmo worker que possui o runtime. O catálogo usa o `ToolRegistry`, a disponibilidade do ambiente e `Permissions`. A leitura do catálogo não inicia modelos nem navegadores. Consultas explícitas de provedores e o teste de microfone são operações independentes.
+
+`core.config_management` prepara documentos validados sobre uma cópia privada, compara a revisão lida e usa a publicação atômica e o backup do instalador. Skills, ferramentas e permissões atualizam as regras em uso entre turnos. Alterações de perfil, provedor e limites estruturais entram em vigor ao reiniciar a GUI. A CLI pode carregar a configuração publicada com `/config reload`.
+
+Os registros de sessão, mensagens e memórias permanecem nos repositórios compartilhados. O gerenciador pode titular uma sessão recém-criada na primeira mensagem. As respostas renderizadas ocupam quadros próprios no documento Qt e mantêm o Markdown de origem disponível para cópia.

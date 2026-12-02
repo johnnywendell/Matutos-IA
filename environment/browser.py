@@ -11,7 +11,7 @@ from .hardware import read
 def browser_availability(browser, headless):
     package = find_spec("playwright")
     if package is None:
-        return False, "Playwright ausente"
+        return False, "Playwright ausente. Instale o extra browser no ambiente do Harness."
     if browser.channel == "chrome":
         binary = Path("/opt/google/chrome/chrome")
         return (True, "canal instalado") if os.access(binary, os.X_OK) else (False, "canal Chrome ausente")

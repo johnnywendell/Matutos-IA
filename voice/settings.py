@@ -1,5 +1,6 @@
 """Preferências da interface de voz e localização dos modelos locais."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from core.config_io import read_object
 from core.exceptions import AssistenteError
@@ -24,6 +25,41 @@ def vocabulary(*groups):
 
 
 @dataclass(frozen=True)
+class WakeSettings:
+    enabled: bool = False
+    model: str = "models/wake/matuto-0.3.0"
+    threshold: float = 0.975
+    consecutive: int = 3
+    end_silence_ms: int = 900
+    start_timeout_s: int = 5
+    max_duration_s: int = 30
+    activation_sound: bool = False
+    capture_sound: bool = False
+    auto_submit: bool = True
+
+    @classmethod
+    def validate(cls, values):
+        if not isinstance(values, dict) or values.keys() - cls.__dataclass_fields__.keys():
+            raise ValueError("Configuração de ativação por voz inválida.")
+        config = cls(**values)
+        for key in ("enabled", "activation_sound", "capture_sound", "auto_submit"):
+            if type(getattr(config, key)) is not bool:
+                raise ValueError(f"Opção de ativação inválida: {key}.")
+        if (not isinstance(config.model, str) or not config.model.strip()
+                or "\x00" in config.model or ".." in Path(config.model).parts):
+            raise ValueError("Informe o diretório local do modelo de ativação.")
+        if type(config.threshold) not in (int, float) or not 0.001 <= config.threshold <= 1:
+            raise ValueError("O limiar de ativação deve estar entre 0,001 e 1.")
+        limits = {"consecutive": (1, 10), "start_timeout_s": (1, 30), "max_duration_s": (1, 60),
+                  "end_silence_ms": (300, 3000)}
+        for key, (low, high) in limits.items():
+            value = getattr(config, key)
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f"Opção de ativação inválida: {key}.")
+        return config
+
+
+@dataclass(frozen=True)
 class VoiceSettings:
     enabled: bool = False
     device: str | int = "default"
@@ -42,6 +78,7 @@ class VoiceSettings:
     hotwords: tuple[str, ...] = ()
     initial_prompt: str = ""
     stt_vad: str = "off"
+    wake: WakeSettings = field(default_factory=WakeSettings)
 
     @classmethod
     def load(cls, paths):
@@ -50,7 +87,11 @@ class VoiceSettings:
             path.lstat()
         except FileNotFoundError:
             return cls()
-        values = read_object(path)
+        return cls.validate(read_object(path))
+
+    @classmethod
+    def validate(cls, values):
+        values = dict(values)
         if values.keys() - cls.__dataclass_fields__.keys():
             raise ValueError("Campos desconhecidos em voice.json.")
         words = values.get("hotwords", [])
@@ -58,6 +99,7 @@ class VoiceSettings:
                 not isinstance(word, str) or not word.strip() or len(word) > 64 for word in words):
             raise ValueError("Hotwords devem ser uma lista de até 64 termos de até 64 caracteres.")
         values["hotwords"] = vocabulary(words)
+        values["wake"] = WakeSettings.validate(values.get("wake", {}))
         config = cls(**values)
         if not isinstance(config.initial_prompt, str) or len(config.initial_prompt) > 512:
             raise ValueError("initial_prompt deve conter até 512 caracteres.")
@@ -99,17 +141,11 @@ def select_model(config, paths, name):
 
 
 def save_model(config, paths):
-    from core.installation import apply_config, fingerprint, stage_config, update_json, write_file
+    from core.config_management import publish
+    from core.installation import fingerprint
 
     original = fingerprint(paths.config)
-    with stage_config(paths, paths.config) as staged:
-        if fingerprint(staged.config) != original:
-            raise AssistenteError("A configuração mudou durante a cópia. Tente novamente.")
-        path = staged.config / "voice.json"
-        if not path.exists():
-            write_file(path, b"{}")
-        values = read_object(path)
-        values["model"] = config.model
-        update_json(staged.config, "voice", values)
-        VoiceSettings.load(staged)
-        return apply_config(paths, staged, original)
+    path = paths.config / "voice.json"
+    values = read_object(path) if path.exists() else {}
+    values["model"] = config.model
+    return publish(paths, original, {"voice": values})[1]

@@ -13,5 +13,8 @@
     "web_report": true,
     "web_search": true
   },
-  "disabled_tools": []
+  "disabled_tools": [],
+  "skills": {
+    "browser": true
+  }
 }

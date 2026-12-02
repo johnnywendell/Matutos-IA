@@ -170,3 +170,46 @@
 - Ações. Auditei o checkout e verifiquei os hashes do ponto de recuperação em `/tmp/assistente-070-recovery.KLIfJw`. Extraí as operações de conversa, integrei o worker, autorizações, sessões, voz e preferências gráficas. Atualizei instalação, diagnósticos e roadmap.
 - Resultado. A suíte coletou 166 testes, 144 aprovados e 22 integrações opcionais puladas. Validei o wheel padrão em um venv isolado com XDG fora do checkout. A GUI rodou em Qt offscreen e Wayland. O 9B consultou CPU e o 14B recuperou contexto após a troca de modelo. Ambos registraram recusa de comando no diálogo. O 14B devolveu uma resposta vazia em outra tentativa. O Turbo transcreveu um WAV público em cerca de 2,50 s e 2,47 s sem entrada física. Em outro turno, a GUI enviou a transcrição revisada ao 9B, que recuperou “campainha” na pergunta seguinte.
 - Pendências. Aceitação visual e microfone físico da GUI pelo operador, precisão de fala técnica e validações complementares de VAD. Mantidas as pendências de contexto e confiabilidade do MVP 0.5.1. [Guia da interface](../docs/GUI.md)
+
+## 2026-12-02 — MVP 0.7.1
+
+- Objetivo: estabilizar a GUI e disponibilizar a administração das capacidades e preferências.
+- Ações: ponto de recuperação com SHA-256, diagnóstico de Qt, PortAudio, roteamento e contexto, correções compartilhadas, central no QThread, testes offscreen e empacotamento isolado.
+- Resultado: WAV local de referência transcrito no pipeline de voz, inclusive através do worker da GUI. A abertura simples de site e a navegação gerenciada foram diferenciadas em teste com ferramentas simuladas. As configurações pessoais e o armazenamento foram preservados.
+- Pendências: confirmação física de Wayland e microfone, causa da mensagem de importação observada na sessão original, comparação Qwen 9B/14B e integrações com rede e navegador real em ambiente com sockets disponíveis.
+
+## 2026-12-02 — MVP 0.7.2
+
+- Objetivo. Refinar a central Qt e investigar a falha no encerramento, preservando o STT e as configurações do operador.
+- Ações. Verifiquei a recuperação privada do Git, reproduzi a perda do loop asyncio entre callbacks Qt e mantive o runtime em uma única execução Python do QThread. Atualizei tabelas, edições pendentes, navegação e ajuda. Validei a persistência compartilhada com a CLI e gerei os pacotes e as capturas.
+- Resultado. 157 testes passaram e 23 foram pulados na suíte local. A GUI passou em 19 testes com Chromium e pesquisa em fixture local. A CLI e o worker Qt transcreveram um WAV do ALSA com os pesos existentes, com fechamento confirmado. Wheel padrão e sdist com o extra full passaram em ambientes virtuais separados. `pip check` e `git diff --check` passaram. [Relatório e artefatos](../dist/mvp-0.7.2/RELATORIO.md)
+- Pendências. Aceitação no desktop e no microfone pelo operador. A decisão sobre incorporar Internet, Browser e Documents à instalação padrão continua pendente.
+
+## 2026-12-02 — Piloto independente Matuto
+
+- Objetivo. Validar a viabilidade de uma palavra de ativação em português brasileiro e disponibilizar a coleta local para o operador.
+- Ações. Preparei um ambiente Python 3.11 isolado, fiz síntese com três variantes fonéticas, treinei um classificador sobre os extratores openWakeWord e exportei ONNX. Validei o coletor Qt com streams simulados e avaliei a cadeia em CPU no Python 3.14.
+- Resultado. O teste reservado reconheceu 60 de 60 positivos limpos e 58 de 60 com perturbação, com 22 e 27 falsos disparos, respectivamente. A espera sintética de 30 s consumiu 2,14% de um núcleo e 183,9 MiB de RSS incremental. Quatro testes do piloto passaram. Na regressão principal, 157 passaram e 23 foram pulados. [Relatório](../pilots/matuto/REPORT.md)
+- Pendências. Coleta e teste físico pelo operador, redução de falsos disparos e memória, avaliação longa com fala real e esclarecimento da licença dos extratores para redistribuição.
+
+## 2026-12-02 — Matuto 0.3.0
+
+- Objetivo. Inventariar a coleta local, comparar o modelo original a 0,98 e executar o segundo treinamento sem integrar o piloto ao Harness.
+- Ações. Verifiquei 16 WAVs, salvei a referência original, revisei os rótulos com transcrição local e treinei em CPU com negativos difíceis da partição de desenvolvimento. Congelei limiar e confirmação temporal antes do teste e disponibilizei seleção de modelo no utilitário independente.
+- Resultado. Zero falsos disparos nos testes sintéticos limpo e perturbado, ante 22 e 27, e 3/3 positivos reais detectados, ante 2/3. Inferência validada em Python 3.14 com CPU. Cinco testes do piloto passaram. Na suíte principal, 157 passaram e 23 foram pulados. [Relatório](../pilots/matuto/REPORT-v2.md)
+- Pendências. Teste físico, negativos reais independentes, comandos emendados e variantes ausentes na coleta, além das licenças dos pesos para redistribuição.
+
+## 2026-12-02 — MVP 0.8.0, integração experimental do Matuto
+
+- Objetivo. Integrar o Matuto 0.3.0 aprovado no piloto físico ao fluxo Qt de voz, com opção de desabilitar e pausar.
+- Ações. Implementei detecção local em CPU, fluxo de captura contínuo com pré-rolagem, descarte de ausência de fala, envio opcional por ativação, revisão pelo microfone manual e central com persistência compartilhada. Verifiquei o hash do classificador e vinculei os três ONNX locais do piloto ao caminho padrão em dados. Mantive a ativação desabilitada e documentei as licenças pendentes e a aceitação no Manjaro.
+- Resultado. A regressão Qt offscreen no Python 3.14 coletou 193 testes, com 170 aprovados e 23 integrações opcionais puladas. A regressão de encerramento do driver Playwright passou. Wheel e sdist excluíram pesos e áudios, e o console do wheel extraído validou versão, configuração e estado de voz fora do checkout. Nos ensaios com ONNX e STT locais, seis de oito comandos emendados e sete de oito com pausa chegaram com a primeira palavra, com os demais sem disparo. Nenhuma das oito ativações isoladas gerou envio.
+- Pendências. Aceitação física da integração, falsos positivos em uso prolongado e comparação de CPU com o mesmo backend de microfone. O teste opcional de navegação Qt com Chromium exigiu um socket local bloqueado pelo sandbox. Os sinais opcionais são tocados após liberar a entrada para preservar a captura.
+
+## 2026-12-02 — RELEASE-001, instalação e auditoria do MVP 0.8.0
+
+- Objetivo. Consolidar a instalação Linux e preparar uma cópia pública do MVP experimental.
+- Ações. Centralizei as dependências em pyproject.toml, separei configuração pública e de desenvolvimento, mantive a CLI e a GUI disponíveis sem seleção de modelo, reforcei o doctor e troquei a dependência de extração do piloto por um adaptador ONNX equivalente. Documentei o fluxo e adicionei a validação GitHub Actions.
+- Resultado. Instalação completa do PyPI em venv novo, clone temporário, instalação editável, sdist mínimo, wheel instalado fora do checkout e preservação dos JSONs ao atualizar e desinstalar. Regressão com Chromium em Manjaro x86-64 e Python 3.11.18 e 3.14.10, com 184 aprovados e 11 integrações opcionais puladas por versão. O Ollama local listou cinco modelos. A fixture TCP confirmou catálogo vazio, múltiplos modelos, modelo removido, porta personalizada, recusa e timeout. A comparação do Matuto registrou 4.002 escores iguais ao piloto.
+- Pendências. A licença do projeto depende do responsável. A publicação deve usar uma cópia limpa, preservando o histórico de desenvolvimento privado. Os pesos permanecem externos. A aceitação em outras distribuições, a execução remota do workflow e a verificação física após a troca do adaptador ficam para o operador.
+- Conclusão após a retomada. Comparei os 155 arquivos da cópia pública atual com a árvore do build final. Revalidei o wheel instalado fora do checkout e reuni o wheel, o sdist e os checksums verificados em `dist/mvp-0.8.0/`.

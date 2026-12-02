@@ -1,19 +1,19 @@
 # Voz local no Harness
 
-A voz é uma entrada manual do Harness. A mesma sessão aceita texto digitado e fala transcrita. Inicie cada captura com o botão Microfone da GUI ou com `/voice listen` no terminal.
+A mesma sessão aceita texto digitado e fala transcrita. O botão Microfone da GUI e `/voice listen` no terminal iniciam a captura manual. A GUI também oferece a ativação experimental opcional com Matuto.
 
 ## Instalação e modelos
 
 No ambiente virtual dedicado à instalação, instale o wheel padrão.
 
 ```sh
-python -m pip install dist/assistente_ia-0.7.0-py3-none-any.whl
+python -m pip install "dist/assistente_ia-0.8.0-py3-none-any.whl[voice]"
 assistente setup --configure-voice
 assistente doctor
 assistente voice status
 ```
 
-No checkout, instale com `venv/bin/python -m pip install .`. PortAudio precisa estar disponível como biblioteca compartilhada do Linux. O backend de captura usa as entradas publicadas pelo PortAudio. O sistema de áudio, o ambiente gráfico e a marca da GPU ficam a critério do operador.
+No checkout, instale com `.venv/bin/python -m pip install ".[voice]"`. PortAudio precisa estar disponível como biblioteca compartilhada do Linux. O backend de captura usa as entradas publicadas pelo PortAudio. O sistema de áudio, o ambiente gráfico e a marca da GPU ficam a critério do operador.
 
 Obtenha os modelos somente após concordar com o download. Os cinco modelos do catálogo são conversões multilíngues CTranslate2 sob licença MIT. Instale `config.json`, `model.bin`, `tokenizer.json`, o arquivo `vocabulary.txt` ou `vocabulary.json` da origem e `preprocessor_config.json` quando publicado. A captura e a transcrição leem apenas os arquivos locais.
 
@@ -43,7 +43,7 @@ Os padrões são 5 s para início, 30 s de duração máxima, 900 ms de silênci
 
 ```sh
 venv/bin/python main.py voice devices
-venv/bin/python main.py voice status
+.venv/bin/assistente voice status
 venv/bin/python main.py voice transcribe fala.wav
 venv/bin/python main.py --temporary --voice
 ```
@@ -132,3 +132,33 @@ Em três pares com a mesma pergunta após aquecer cada LLM, a mediana de inferê
 O PortAudio enumerou entradas e o dispositivo padrão ALSA no host. No sandbox, a enumeração nativa excedeu o prazo e `doctor` devolveu a indisponibilidade. Permanecem pendentes o teste físico, a medição de abertura e silêncio no dispositivo e uma medição isolada do impacto do STT sobre o LLM com carga equivalente.
 
 Veja o [relatório de validação do MVP 0.6.1](MVP_0.6.1.md).
+
+## Ativação experimental com Matuto
+
+O Matuto 0.3.0 fica desabilitado por padrão. A página **Ativação por voz** da central permite editar os ajustes, aplicar à execução atual ou salvar em `voice.json`. O botão **Pausar Matuto** fecha o microfone em espera e mantém o modelo carregado. O operador pode retomar pelo mesmo botão. A CLI consulta os mesmos ajustes em `voice status` ou `/voice status` e oferece captura manual com `/voice listen`.
+
+### Preparação local
+
+O extra `voice` instala NumPy, ONNX Runtime e o restante da pilha de voz. A distribuição usa diretamente o runtime ONNX em CPU e dispensa o ambiente de treinamento do piloto. Inicie a GUI com `.venv/bin/assistente --gui` após instalar o extra `full`.
+
+O diretório padrão, relativo aos dados XDG do Harness, é `models/wake/matuto-0.3.0`. Para habilitar o recurso, coloque no diretório apenas cópias que o operador está autorizado a usar, com os nomes `matuto.onnx`, `melspectrogram.onnx` e `embedding_model.onnx`. Também é possível escolher o diretório pela central. O classificador treinado e os extratores ficam fora do pacote. A licença dos extratores exportados permanece em discussão e a autorização para os pesos do classificador deve ser confirmada com o titular. Quando não houver cópias autorizadas, use a captura manual com pesos STT autorizados. Confira o estado em `.venv/bin/assistente voice status`. [Discussão de licença dos extratores](https://github.com/dscripka/openWakeWord/issues/357)
+
+A configuração padrão usa limiar **0,975**, **três blocos consecutivos de 80 ms**, 5 s de espera por fala depois da confirmação, 900 ms de silêncio para encerrar e 30 s de duração máxima da captura do comando. A GUI mantém uma janela de até 1,6 s de áudio anterior à confirmação e usa o mesmo stream para coletar o comando. Durante outros turnos e aprovações o detector fica suspenso. Os três modelos ONNX da ativação executam em CPU. O STT continua usando o dispositivo configurado na página **Voz**.
+
+A submissão automática exige uma transcrição válida com “Matuto” inicial, texto subsequente e energia de fala no intervalo atribuído ao comando pelo Whisper. A interface remove somente a ocorrência inicial. Um comando em que o Whisper omita ou reconheça com outra grafia a ativação é descartado. Ao desativar **Enviar automaticamente comandos válidos**, a GUI abre a revisão. O botão **Microfone** conserva sua própria revisão. Cada autorização de ferramenta usa a confirmação existente do Harness.
+
+A indicação visual muda no momento da ativação. Os dois sinais opcionais têm tons distintos e são reproduzidos após o fechamento da entrada para preservar comandos emendados e evitar gravação dos sinais. A escuta volta após a conclusão do turno. A ativação processa áudio em memória. A instalação básica e os pacotes do Harness mantêm os pesos do detector, os extratores e gravações pessoais fora da distribuição. Consulte as pendências no [relatório de publicação](RELEASE-001.md).
+
+### Aceitação física no Manjaro
+
+1. Inicie a GUI no ambiente acima, abra **Ativação por voz**, selecione o modelo e habilite-o para a execução atual. Confirme **Aguardando Matuto** e a entrada ativa no indicador do sistema.
+2. Diga em sequência rápida “Matuto diga a palavra Matuto”. Confira que “diga” chegou inteira, que a ocorrência dentro do comando permanece e que há uma única mensagem. Repita com uma pausa curta e outra de cerca de 2 s.
+3. Diga apenas “Matuto”, aguarde o retorno à espera e confirme ausência de mensagem. Repita com ruído e palavras semelhantes sem comando. Registre separadamente falsos disparos do detector e mensagens indevidas durante uma sessão mais longa.
+4. Use **Microfone** enquanto o detector aguarda e confirme que a transcrição fica para edição e envio manual. Peça por voz uma operação sabidamente configurada para pedir autorização e recuse no diálogo. Verifique que a operação não foi executada.
+5. Ative cada sinal separadamente e depois ambos. Confira a indicação visual imediata, os sons depois da captura e a ausência de nova ativação ou interferência no texto. Use **Pausar Matuto**, confirme que a entrada foi liberada e retome.
+6. Feche a GUI em execuções separadas durante a espera, gravação, transcrição e processamento. Confirme o cancelamento quando solicitado, a saída do processo e a liberação do dispositivo. Reabra após salvar um ajuste e confira o valor via `.venv/bin/assistente voice status`.
+7. Para comparar CPU, use o mesmo host, janela de 60 s após estabilização e percentual de um núcleo. Compare, nesta ordem, silêncio sintético do piloto, piloto com microfone em ambiente quieto e GUI ativa. Anote CPU do processo, do servidor de áudio e RSS, além de dispositivo, backend, frequência e tamanho de bloco.
+
+No ensaio com ONNX e Whisper reais, juntei oito ativações sintéticas reservadas à mesma frase. Sem pausa, seis comandos foram enviados ao fluxo de submissão com a primeira palavra preservada e dois ficaram sem disparo. Com pausa de 200 ms, sete chegaram com a primeira palavra preservada e um ficou sem disparo. Nenhuma das oito ativações isoladas gerou comando. O ensaio valida o encaminhamento da primeira palavra quando o detector dispara. A taxa de detecção com fala emendada no desktop ainda requer aceitação física.
+
+Nos testes sintéticos de CPU do MVP, o detector em tempo real consumiu 6,99–7,00% de um núcleo com blocos em processo e 7,51–7,52% com fila e produtor em thread (duas janelas de 8 s por cenário). O relatório anterior dos clipes limpos dividiu o tempo de CPU pela duração do áudio e registrou 2,50%. O ensaio anterior com silêncio ritmado registrou 6,13%. A diferença de método já explica parte da divergência. A fila acrescentou cerca de 0,5 ponto percentual no ensaio atual. O valor de 8,6% do microfone físico foi observado pelo operador no utilitário. O custo específico do backend, dos callbacks, do indicador e da entrada física continua por medir em condições equivalentes.

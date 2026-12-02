@@ -19,6 +19,8 @@ class Conversation:
         return session
 
     def rename(self, title):
+        if not self.manager or not self.manager.active:
+            raise AssistenteError("Crie ou retome uma sessão primeiro.")
         if not 0 < len(title) <= 100 or SECRET.search(title):
             raise AssistenteError("Informe um título válido de até 100 caracteres.")
         self.manager.modify(self.manager.active, title=title)
@@ -27,6 +29,8 @@ class Conversation:
         return replace(self.generation(self.active_model()), **self.overrides)
 
     def active_model(self):
+        if self.alias is None:
+            raise AssistenteError("Selecione um modelo. Consulte o catálogo do provedor ou use /models refresh.")
         return self.models.select(self.alias) if hasattr(self.models, "select") else self.models[self.alias]
 
     def start(self, alias=None, resume=None):
@@ -42,7 +46,7 @@ class Conversation:
                 self.change_model(alias)
         else:
             self.alias = alias or self.default
-            if self.manager:
+            if self.manager and self.alias is not None:
                 self.manager.new(self.models[self.alias].identity)
 
     def resume(self, identifier):
@@ -73,16 +77,19 @@ class Conversation:
             raise AssistenteError("Modelo desconhecido. Consulte /models.") from exc
         except ValueError as exc:
             raise AssistenteError(str(exc)) from exc
-        if self.models[alias].identity != self.models[previous].identity:
+        if previous is None or self.models[alias].identity != self.models[previous].identity:
             if self.manager:
-                self.manager.modify(self.manager.active, model=self.models[alias].identity, settings={})
+                if self.manager.active is None:
+                    self.manager.new(self.models[alias].identity)
+                else:
+                    self.manager.modify(self.manager.active, model=self.models[alias].identity, settings={})
             self.overrides = {}
         self.alias = alias
 
     def set_override(self, key, value):
         changes = {**self.overrides, key: value}
         try:
-            replace(self.generation(self.models[self.alias]), **changes)
+            replace(self.generation(self.active_model()), **changes)
         except ValueError as exc:
             raise AssistenteError(str(exc)) from exc
         if self.manager:

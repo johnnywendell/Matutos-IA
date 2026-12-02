@@ -14,7 +14,7 @@ from internet.http_client import HTTPClient
 from internet.search import DDGSProvider, GitHubProvider, SearchManager, SearchQuery, WikimediaProvider
 from internet.security import NetworkPolicy
 from internet.service import WebService
-from core.runtime import ROOT, read_config
+from harness_fixture import BROWSER_BINARIES, ROOT, read_config
 from tools.web import WebSelection, tools_for
 
 MODEL = Model("qwen3.5:9b", .2, 8192, 4096, 0, False)
@@ -59,7 +59,7 @@ class BrowserIntegrationTest(unittest.TestCase):
         <input type='password' value='secreto'><p>Conteudo publico</p>"""
         self.origin, self.requests = serve(self, lambda _: ("text/html; charset=utf-8", html))
         self.browser = BrowserService(NetworkPolicy([self.origin]), engine="chromium", headless=True,
-                                      timeout=12, binaries=ROOT / "data/playwright", accept_native_network_risk=True)
+                                      timeout=12, binaries=BROWSER_BINARIES, accept_native_network_risk=True)
         self.addCleanup(self.browser.close)
 
     def test_navigation_ids_form_denial_and_screenshot(self):
@@ -112,7 +112,7 @@ class BrowserIntegrationTest(unittest.TestCase):
     def test_visual_ollama(self):
         self.browser.browse("navigate", url=self.origin + "/")
         from dataclasses import replace
-        from main import build_cli
+        from harness_fixture import build_cli
         cli = build_cli()
         model = replace(cli.models.role("vision"), keep_alive=0)
         self.assertTrue(cli.agent.client.supports(model, "vision"))
@@ -128,7 +128,7 @@ class AgentWebIntegrationTest(unittest.TestCase):
     def test_real_agent_reads_a_public_url_and_lists_verified_source(self):
         from dataclasses import replace
         from argparse import Namespace
-        from main import build_cli
+        from harness_fixture import build_cli
 
         name = os.environ.get("OLLAMA_TEST_MODEL", MODEL.name)
         alias = {"qwen3.5:9b": "9b", "qwen3:14b": "14b"}[name]
@@ -146,7 +146,7 @@ class NativeBrowserIntegrationTest(unittest.TestCase):
         origin, _ = serve(self, lambda _: ("text/html",
             f"<title>Native</title><script defer src='{assets}/app.js'></script><a href='{assets}/direct'>Interno</a>"))
         browser = BrowserService(NetworkPolicy([origin]), engine="chromium", headless=True, timeout=8,
-                                 binaries=ROOT / "data/playwright", accept_native_network_risk=True)
+                                 binaries=BROWSER_BINARIES, accept_native_network_risk=True)
         self.addCleanup(browser.close)
         self.assertEqual(browser.browse("navigate", url=origin)["etapa"], "pagina_carregada")
         self.assertTrue(browser.current.evaluate("window.fixtureLoaded"))
@@ -173,7 +173,7 @@ class NativeBrowserIntegrationTest(unittest.TestCase):
             return "text/html", body
         origin, _ = serve(self, reply)
         browser = BrowserService(NetworkPolicy([origin]), engine="chromium", headless=True, timeout=8,
-                                 binaries=ROOT / "data/playwright", accept_native_network_risk=True)
+                                 binaries=BROWSER_BINARIES, accept_native_network_risk=True)
         self.addCleanup(browser.close)
         self.assertEqual(browser.browse("navigate", url=origin + "/blank")["etapa"], "pagina_parcial")
         browser.browse("navigate", url=origin + "/dynamic")
@@ -185,7 +185,7 @@ class NativeBrowserIntegrationTest(unittest.TestCase):
 class NativeBrowserConsentTest(unittest.TestCase):
     def test_native_requires_operator_opt_in(self):
         browser = BrowserService(NetworkPolicy(), engine="chromium", headless=True, timeout=8,
-                                 binaries=ROOT / "data/playwright")
+                                 binaries=BROWSER_BINARIES)
         with self.assertRaisesRegex(ToolError, "accept_native_network_risk"):
             browser.start()
         self.assertFalse(browser.status()["ativo"])

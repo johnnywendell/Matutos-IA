@@ -17,6 +17,29 @@ HELP = (
 )
 
 
+def tool_command(cli, action=None, identity=None):
+    from core.config_management import publish, read_documents, set_tool_flags
+    from .setup import yes
+
+    config, registry = cli.configuration, cli.agent.registry
+    if identity is not None:
+        registry.get(identity)
+    if action in {"enable", "disable"}:
+        enabled = action == "enable"
+        original, docs = read_documents(config.paths, ("tools",))
+        before = identity not in docs["tools"].get("disabled_tools", ())
+        if before != enabled:
+            if not yes(f"Gravar alteração persistente para a ferramenta {identity}?"):
+                return
+            set_tool_flags(docs["tools"], {identity: enabled}, registry)
+            candidate, backup = publish(config.paths, original, docs)
+            config.skills, config.groups, config.disabled = candidate.skills, candidate.groups, candidate.disabled
+            display({"backup": str(backup)})
+    display({name: {**state, "skill": skill, "habilitada_individualmente": name not in config.disabled}
+             for skill, group in registry.skills(details=True).items()
+             for name, state in group["ferramentas"].items() if identity in (None, name)})
+
+
 def command(cli, verb, argument):
     config = cli.configuration
     providers, models = config.providers, config.models
@@ -61,7 +84,7 @@ def command(cli, verb, argument):
         if action not in {"", "refresh"}:
             raise AssistenteError("Use /models ou /models refresh.")
         if action == "refresh":
-            errors = models.refresh()
+            errors = models.refresh(timeout=4)
             if errors:
                 display({"falhas_de_descoberta": errors})
         display({"ativo": getattr(cli, "alias", None), "aliases": models.aliases, "catálogo": {
@@ -110,7 +133,7 @@ def command(cli, verb, argument):
         display({name: profile["name"] for name, profile in config.agents.items()})
     elif verb == "/agent":
         if action in {"", "info"}:
-            display({"agente": cli.agent_id, "perfil": config.agents[cli.agent_id], "modelo": cli.model().identity})
+            display({"agente": cli.agent_id, "perfil": config.agents[cli.agent_id], "modelo": cli.alias})
         elif action != cli.agent_id:
             replacement = cli.switch_agent(action)
             cli.use(replacement)
@@ -199,6 +222,7 @@ def environment_command(cli, verb, action):
                   "navegador_controlado": {"motor": browser.engine, "canal": browser.channel, "headless_configurado": browser.headless,
                                            "aceite_rede_nativa": browser.enabled, "modos": browser_status},
                   "provedores_configurados": sorted(cli.configuration.providers.instances),
+                  "catalogo_de_provedores": provider_catalog(cli.configuration.models, probe=getattr(cli, "probe_providers", False)),
                   "hardware_do_provedor": "desconhecido",
                   "modulos": env.modules(), "grupos_configurados": cli.configuration.groups, "dependencias_opcionais_ausentes": [key for key, value in dependencies.items() if not value],
                   "preferencias_indisponiveis": application_errors(env)}
@@ -227,8 +251,25 @@ def environment_command(cli, verb, action):
     return True
 
 
+def provider_catalog(models, *, probe=False):
+    errors = models.refresh(timeout=4) if probe else {}
+    report = {}
+    for name, enabled in models.providers.discovery.items():
+        discovered = models.installed.get(name)
+        state = ("desabilitado" if not enabled else "indisponível" if name in errors else
+                 "consultado" if discovered is not None else "use doctor --providers para consultar")
+        report[name] = {"estado": state, "motivo": errors.get(name),
+                        "modelos": sorted(discovered) if discovered is not None else None,
+                        "configurados_ausentes": sorted(key for key in models.configured
+                                                       if key.startswith(name + "/") and key not in discovered)
+                        if discovered is not None and name not in errors else None}
+    return report
+
+
 def installation_report(paths, config=None):
     import os
+    import platform
+    from importlib.util import find_spec
     from core.installation import CONFIG_FILES, defaults
 
     directories = {name: getattr(paths, name) for name in ("config", "data", "state", "cache", "logs")}
@@ -237,8 +278,20 @@ def installation_report(paths, config=None):
         missing = [name for name in (*CONFIG_FILES, "prompts/personal.md") if not resources.joinpath(name).is_file()]
     except ModuleNotFoundError:
         missing = list(CONFIG_FILES)
-    return {"modo": paths.mode, "codigo": str(CODE), "diretorios": {name: str(value) for name, value in directories.items()},
-            "banco": str(paths.database(config.settings if config else {})), "python": __import__("platform").python_version(),
-            "dependencias_python_obrigatorias": [], "recursos_ausentes": missing,
-            "diretorios_sem_acesso": [key for key, path in directories.items() if path.exists() and not os.access(path, os.R_OK | os.W_OK | os.X_OK)],
+    access = {}
+    for name, path in directories.items():
+        parent = next((parent for parent in (path, *path.parents) if parent.exists()), None)
+        writable = bool(parent and parent.is_dir() and os.access(parent, os.R_OK | os.W_OK | os.X_OK))
+        access[name] = {"caminho": str(path), "existe": path.is_dir(), "acesso_em_teste": writable}
+    modules = {"gui": ("PySide6",), "voice": ("sounddevice", "faster_whisper", "av", "ctranslate2", "numpy", "onnxruntime"),
+               "internet": ("ddgs", "bs4", "trafilatura"), "browser": ("playwright",), "pdf": ("pymupdf",)}
+    extras = {}
+    for extra, names in modules.items():
+        absent = [name for name in names if find_spec(name) is None]
+        extras[extra] = {"estado": "opcional ausente" if absent else "módulos localizados",
+                         "ausentes": absent, "instalacao": f'python -m pip install ".[{extra}]"' if absent else None}
+    return {"modo": paths.mode, "codigo": str(CODE), "diretorios": access,
+            "banco": str(paths.database(config.settings if config else {})), "python": platform.python_version(),
+            "dependencias_python_obrigatorias": [], "extras_python": extras, "recursos_ausentes": missing,
+            "diretorios_sem_acesso": [key for key, item in access.items() if not item["acesso_em_teste"]],
             "esquema": config.schema if config else None, "migracao_de_configuracao": config.schema == 0 if config else None}

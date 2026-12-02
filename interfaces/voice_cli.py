@@ -1,6 +1,10 @@
 """Apresentação e revisão de voz no terminal, além dos diagnósticos locais."""
 from dataclasses import asdict, replace
 from importlib.util import find_spec
+import json
+import sys
+from pathlib import Path
+from subprocess import TimeoutExpired, run
 from time import monotonic
 from resource import RUSAGE_SELF, getrusage
 
@@ -10,6 +14,7 @@ from voice.audio import probe_devices, read_wav, select_device
 from voice.interaction import listen, request_for, transcribe
 from voice.settings import MODELS, VoiceSettings, save_model, select_model
 from voice.stt import FasterWhisper, model_available
+from voice.wake import model_available as wake_available
 
 from .cli import safe_text
 from .session_cli import display
@@ -29,18 +34,38 @@ def input_report(config):
     return {"portaudio": True, "entradas": [asdict(item) for item in entries], "selecionado": selected, "motivo": error}
 
 
+def onnx_status(installed):
+    if not installed:
+        return {"estado": "opcional ausente", "orientacao": "Instale o extra voice."}
+    code = ("import json, onnxruntime as ort; "
+            "print(json.dumps({'versao': ort.__version__, 'provedores': ort.get_available_providers()}))")
+    try:
+        result = run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                     capture_output=True, text=True, timeout=4, check=False)
+        if result.returncode == 0:
+            return {"estado": "carregável", **json.loads(result.stdout)}
+    except (OSError, TimeoutExpired, ValueError):
+        pass
+    return {"estado": "indisponível", "orientacao": "Verifique o wheel CPU do ONNX Runtime e as bibliotecas nativas."}
+
+
 def status(paths):
     modules = {name: find_spec(name) is not None for name in ("sounddevice", "faster_whisper", "ctranslate2", "av", "numpy", "onnxruntime")}
+    onnx = onnx_status(modules["onnxruntime"])
     try:
         config = VoiceSettings.load(paths)
     except (AssistenteError, ValueError, OSError) as exc:
-        return {"configuracao": "inválida", "erro": str(exc), "modulos": modules, **input_report(None)}
+        return {"configuracao": "inválida", "erro": str(exc), "modulos": modules, "onnx": onnx, **input_report(None)}
     inputs = input_report(config)
     path = config.model_path(paths)
     available = model_available(path)
-    stt = all(value for key, value in modules.items() if key != "sounddevice") and available
-    return {**inputs, "configuracao": "válida", "habilitada": config.enabled, "preferencias": asdict(config),
-            "modulos": modules, "backend": "faster_whisper", "modelo_local": str(path),
+    stt = all(value for key, value in modules.items() if key != "sounddevice") and available and onnx["estado"] == "carregável"
+    wake_path = paths.storage(config.wake.model)
+    wake = {"interface": "GUI", "escuta_neste_terminal": False, "modelo_local": str(wake_path),
+            "arquivos_presentes": wake_available(wake_path), "runtime_onnx_disponivel": "CPUExecutionProvider" in onnx.get("provedores", ()),
+            "orientacao": "Use o extra voice e forneça o classificador e os extratores ONNX autorizados."}
+    return {**inputs, "configuracao": "válida", "ativacao_por_voz": wake, "habilitada": config.enabled, "preferencias": asdict(config),
+            "modulos": modules, "onnx": onnx, "backend": "faster_whisper", "modelo_local": str(path),
             "arquivos_do_modelo": "presentes" if available else "ausentes ou incompletos",
             "pre_requisitos_stt": stt, "pre_requisitos_microfone": bool(stt and inputs["selecionado"])}
 

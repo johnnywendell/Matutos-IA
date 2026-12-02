@@ -8,7 +8,13 @@ dynamic = ["version"]
 description = "Harness de inteligência artificial para Linux"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["PySide6-Essentials>=6.8,<7", "sounddevice>=0.5,<1", "faster-whisper>=1.2,<2", "numpy>=1.26,<3"]
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.14",
+]
 
 [project.scripts]
 assistente = "interfaces.entrypoint:installed"
@@ -17,8 +23,11 @@ assistente = "interfaces.entrypoint:installed"
 internet = ["ddgs>=9.16,<10", "beautifulsoup4>=4.13,<5", "trafilatura>=2,<3"]
 browser = ["playwright>=1.51,<2"]
 pdf = ["pymupdf>=1.26,<3"]
-voice = []
-full = ["assistente-ia[internet,browser,pdf]"]
+gui = ["PySide6-Essentials>=6.8,<7"]
+voice = ["sounddevice>=0.5,<1", "faster-whisper>=1.2,<2", "numpy>=1.26,<3",
+         "av>=11", "ctranslate2>=4,<5", "onnxruntime>=1.14,<2"]
+full = ["assistente-ia[gui,voice,internet,browser,pdf]"]
+dev = ["assistente-ia[full]", "build>=1,<2"]
 
 [tool.setuptools]
 include-package-data = false

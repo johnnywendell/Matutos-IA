@@ -27,10 +27,11 @@ O Harness oferece capacidades de computadores Linux a diferentes modelos, proved
 | MVP 0.6 | Infraestrutura de áudio e reconhecimento de voz |
 | MVP 0.6.1 | Qualidade STT, gestão de modelos e benchmark local. Teste físico preliminar satisfatório |
 | MVP 0.7.0 | Interface gráfica — núcleo |
-| MVP 0.7.1 | Interface gráfica — gerenciamento e aprimoramento |
-| MVP 0.8.0 | Síntese de voz local e perfis conversacionais |
+| MVP 0.7.1 | Estabilização e central administrativa Qt. Validação física do operador pendente |
+| MVP 0.7.2 | Refinamento da GUI, estabilidade do encerramento e validação física pelo operador |
+| MVP 0.8.0 | Ativação experimental por Matuto 0.3.0 na GUI e validação física pelo operador |
 | MVP 0.8.1 | Streaming de respostas e reprodução progressiva |
-| MVP 0.9.0 | Conversação contínua, wake word e interrupção por voz |
+| MVP 0.9.0 | Conversação contínua e interrupção por voz |
 | MVP 0.9.1 | Integração com o desktop e execução em segundo plano |
 | MVP 0.9.2 | Integração MCP |
 | MVP 1.0.0 | Estabilização, segurança, desempenho e distribuição |

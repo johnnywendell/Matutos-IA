@@ -56,6 +56,8 @@ class JSONEndpoint:
             result = json.loads(data, parse_constant=_invalid_json_constant)
         except TimeoutError as exc:
             raise ProviderError("Tempo limite do provedor.") from exc
+        except ConnectionRefusedError as exc:
+            raise ProviderError("Conexão recusada pelo provedor. Confira se o serviço está ativo e o endpoint correto.") from exc
         except (OSError, http.client.HTTPException) as exc:
             raise ProviderError("Falha de comunicação com o provedor.") from exc
         except (ValueError, RecursionError) as exc:

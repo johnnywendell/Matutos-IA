@@ -9,8 +9,8 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
-from core.runtime import read_config
-from main import build_cli
+from harness_fixture import read_config
+from harness_fixture import build_cli
 
 PROMPTS = {
     "A": "Pesquise na internet o que é o framework FastAPI, quais são suas principais funcionalidades e apresente as fontes consultadas.",

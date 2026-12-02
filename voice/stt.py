@@ -1,5 +1,6 @@
 """Contrato de transcrição e implementação Faster Whisper sem acesso à rede."""
 from dataclasses import dataclass
+from importlib import import_module
 from collections import Counter
 from time import monotonic, process_time
 from typing import Protocol
@@ -7,7 +8,9 @@ from typing import Protocol
 from core.exceptions import AssistenteError
 
 from .audio import Audio, RATE
+from .errors import failure
 
+STT_MODULES = ("numpy", "av", "ctranslate2", "onnxruntime", "faster_whisper")
 MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
 
 
@@ -19,6 +22,13 @@ class Segment:
     no_speech_prob: float | None = None
     avg_logprob: float | None = None
     compression_ratio: float | None = None
+
+
+@dataclass(frozen=True)
+class Word:
+    start_s: float
+    end_s: float
+    text: str
 
 
 @dataclass(frozen=True)
@@ -35,11 +45,12 @@ class Transcription:
     language_probability: float | None = None
     warnings: tuple[str, ...] = ()
     audio_metrics: dict | None = None
+    words: tuple[Word, ...] = ()
 
 
 class Recognizer(Protocol):
     def prepare(self, checkpoint, emit): ...
-    def transcribe(self, audio: Audio, checkpoint) -> Transcription: ...
+    def transcribe(self, audio: Audio, checkpoint, *, word_timestamps=False) -> Transcription: ...
     def close(self): ...
 
 
@@ -116,18 +127,19 @@ class FasterWhisper:
         checkpoint()
         if self.model is None:
             if not model_available(self.path):
-                raise AssistenteError(f"Modelo STT local incompleto em {self.path}. Consulte o guia de voz.")
-            try:
-                from faster_whisper import WhisperModel
-            except (ImportError, OSError) as exc:
-                raise AssistenteError("Reinstale as dependências padrão do Harness em um ambiente compatível.") from exc
+                raise AssistenteError(f"Modelo STT local incompleto ({self.config.model}). Confira os pesos na central de voz.")
+            for component in STT_MODULES:
+                try:
+                    backend = import_module(component)
+                except Exception as exc:
+                    raise failure(component, exc, "Verifique este componente das dependências padrão no Python do Harness.") from exc
             start = monotonic()
             emit("voice_model_loading", "loading_model")
             try:
-                model = WhisperModel(str(self.path), device=self.config.execution, compute_type=self.config.compute_type,
+                model = backend.WhisperModel(str(self.path), device=self.config.execution, compute_type=self.config.compute_type,
                                      cpu_threads=self.config.threads, local_files_only=True)
-            except (ValueError, RuntimeError, OSError) as exc:
-                raise AssistenteError("Falha ao carregar o modelo STT local. Verifique arquivos e dispositivo de execução.") from exc
+            except (AttributeError, ValueError, RuntimeError, OSError) as exc:
+                raise failure("CTranslate2", exc, "Confira os pesos locais, dispositivo e compute type.") from exc
             if not model.model.is_multilingual:
                 raise AssistenteError("A voz exige um modelo Whisper multilíngue.")
             self.model = model
@@ -136,7 +148,7 @@ class FasterWhisper:
         else:
             emit("voice_model_ready", "model_ready", load_s=0.0)
 
-    def transcribe(self, audio, checkpoint):
+    def transcribe(self, audio, checkpoint, *, word_timestamps=False):
         checkpoint()
         start, cpu = monotonic(), process_time()
         try:
@@ -156,23 +168,26 @@ class FasterWhisper:
                 samples, task="transcribe", language=language if language in {"pt", "en"} else None,
                 multilingual=language == "multilingual", beam_size=self.config.beam_size,
                 hotwords=hotwords or None, initial_prompt=prompt or None,
-                vad_filter=self.config.stt_vad == "silero", condition_on_previous_text=False)
-            segments = []
+                vad_filter=self.config.stt_vad == "silero", condition_on_previous_text=False,
+                **({"word_timestamps": True} if word_timestamps else {}))
+            segments, words = [], []
             try:
                 for item in stream:
                     checkpoint()
                     segments.append(Segment(item.start, item.end, item.text.strip(), item.no_speech_prob,
                                             item.avg_logprob, item.compression_ratio))
+                    if word_timestamps:
+                        words.extend(Word(word.start, word.end, word.word) for word in item.words or ())
             finally:
                 stream.close()
             checkpoint()
         except (ValueError, RuntimeError, ImportError, OSError) as exc:
-            raise AssistenteError("Falha na transcrição local. Verifique o backend e o formato do áudio.") from exc
+            raise failure("Transcrição local", exc, "Confira o backend e o formato do áudio.") from exc
         text = " ".join(segment.text for segment in segments if segment.text)
         warnings = suspicious(segments, metrics, audio.seconds, self.config.threshold_dbfs) if text else ()
         state = "suspect" if warnings else "completed" if text else "empty"
         return Transcription(text, info.language, audio.seconds, monotonic() - start, process_time() - cpu, "faster_whisper",
-                             self.config.model, tuple(segments), state, info.language_probability, warnings, metrics)
+                             self.config.model, tuple(segments), state, info.language_probability, warnings, metrics, tuple(words))
 
     def close(self):
         self.model = None

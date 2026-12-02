@@ -43,7 +43,7 @@ class InstallationTest(unittest.TestCase):
         self.assertFalse(paths.cache.exists())
 
     def test_fresh_setup_and_repeat_cancel(self):
-        with patch("builtins.input", side_effect=[""] * 8):
+        with patch("builtins.input", return_value=""):
             self.assertEqual(setup(self.paths), 1)
         self.assertFalse(self.paths.config.exists())
         self.assertEqual(setup(self.paths, non_interactive=True), 0)
@@ -57,7 +57,7 @@ class InstallationTest(unittest.TestCase):
             setup(self.paths, non_interactive=True)
 
     def test_guided_setup_can_disable_skill_without_changing_permissions(self):
-        choices = iter(["", "", "", "s", "", "", "não", "", "sim", "", "", "", "", "s"])
+        choices = iter(["depois", "", "", "s", "", "", "não", "", "sim", "", "", "", "", "s"])
         with patch("builtins.input", side_effect=lambda _: next(choices)):
             self.assertEqual(setup(self.paths), 0)
         config = Configuration(self.paths)
@@ -79,7 +79,7 @@ class InstallationTest(unittest.TestCase):
             "local": {"type": "ollama", "endpoint": "http://127.0.0.1:11434"}}})
         policy = config / "permissions.json"
         previous_policy = policy.read_bytes()
-        with patch("builtins.input", side_effect=[""] * 8 + ["s"]):
+        with patch("builtins.input", side_effect=lambda prompt: "s" if prompt.startswith("Aplicar a configuração") else ""):
             self.assertEqual(setup(self.paths), 0)
         candidate = Configuration(self.paths)
         self.assertEqual(candidate.schema, 1)
@@ -102,7 +102,7 @@ class InstallationTest(unittest.TestCase):
                 raise OSError("falha simulada de publicação")
             return rename(source, target)
 
-        with patch("builtins.input", side_effect=[""] * 7 + ["s"]), patch("core.installation.rename", side_effect=fail_exchange):
+        with patch("builtins.input", side_effect=lambda prompt: "s" if prompt.startswith("Aplicar a configuração") else ""), patch("core.installation.rename", side_effect=fail_exchange):
             with self.assertRaisesRegex(OSError, "falha simulada"):
                 setup(self.paths)
         self.assertEqual(settings.read_bytes(), before)
@@ -120,7 +120,7 @@ class InstallationTest(unittest.TestCase):
         self.assertFalse(self.paths.state.exists())
 
     def test_browser_requires_consent(self):
-        with patch("builtins.input", side_effect=["", "", "", "", "", "firefox", "n"]):
+        with patch("builtins.input", side_effect=lambda prompt: "firefox" if prompt.startswith("Navegador") else ""):
             with self.assertRaisesRegex(ValueError, "navegador cancelada"):
                 setup(self.paths)
         self.assertFalse(self.paths.config.exists())

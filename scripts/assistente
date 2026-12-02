@@ -8,7 +8,7 @@ elif [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
     python="$VIRTUAL_ENV/bin/python"
 else
     python=python3
-    for config in "$project"/.venv/pyvenv.cfg "$project"/*/pyvenv.cfg; do
+    for config in "$project"/.venv/pyvenv.cfg "$project"/venv/pyvenv.cfg; do
         candidate=${config%/*}/bin/python
         if [ -f "$config" ] && [ -x "$candidate" ]; then
             python=$candidate

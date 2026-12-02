@@ -9,8 +9,8 @@ from io import StringIO
 
 from core.configuration import Configuration
 from core.exceptions import AssistenteError, ProviderError
-from core.runtime import ROOT, read_config
-from main import build_cli
+from harness_fixture import ROOT, read_config
+from harness_fixture import build_cli
 from providers.openai_compatible import OpenAICompatibleProvider
 
 

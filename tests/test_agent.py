@@ -89,7 +89,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual([m["role"] for m in messages], ["system", "user"])
 
     def test_personal_defaults_allow_multi_tool_round_trip(self):
-        from main import build_cli
+        from harness_fixture import build_cli
 
         with patch("core.runtime.configure"), patch("main.notify"), patch("core.runtime.Environment.desktop", return_value={"estado": "ok"}), patch("environment.applications.Applications._resolve", return_value=(("/usr/bin/fixture",), "fixture")), patch("tools.desktop.launch", return_value={"ok": True}):
             cli = build_cli()

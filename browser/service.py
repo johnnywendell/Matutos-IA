@@ -87,17 +87,19 @@ class BrowserService:
 
     def close(self):
         try:
-            if self.browser:
-                self.browser.close()
-            elif self.context:
+            if self.context is not None:
                 self.context.close()
         finally:
             try:
-                if self.driver:
-                    self.driver.stop()
+                if self.browser is not None:
+                    self.browser.close()
             finally:
-                self.driver = self.browser = None
-                self._closed()
+                try:
+                    if self.driver is not None:
+                        self.driver.stop()
+                finally:
+                    self.driver = self.browser = None
+                    self._closed()
 
     def _register(self, page):
         self.serial += 1

@@ -49,7 +49,7 @@ def candidates():
 def platform_report(*, probe=False):
     spec = find_spec("PySide6")
     if spec is None or spec.origin is None:
-        return {"erro": "PySide6 ausente. Reinstale o Harness no ambiente virtual."}
+        return {"erro": "PySide6 ausente. Instale o extra gui ou full no ambiente virtual."}
     plugins = Path(spec.origin).parent / "Qt/plugins/platforms"
     platforms = candidates()
     report = {"plugins": sorted(path.name for path in plugins.glob("libq*.so")),

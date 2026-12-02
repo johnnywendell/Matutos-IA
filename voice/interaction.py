@@ -6,11 +6,12 @@ from core.exceptions import AssistenteError
 from core.interaction import InteractionRequest, TurnInteraction
 
 from .audio import capture
+from .wake import wake_command
 
 
-def transcribe(recognizer, audio, turn, *, captured_at=None, speech_ended_at=None):
+def transcribe(recognizer, audio, turn, *, captured_at=None, speech_ended_at=None, word_timestamps=False):
     turn.emit("voice_transcribing", "transcribing", audio_s=audio.seconds)
-    result = recognizer.transcribe(audio, turn.checkpoint)
+    result = recognizer.transcribe(audio, turn.checkpoint, **({"word_timestamps": True} if word_timestamps else {}))
     turn.checkpoint()
     available_at = monotonic()
     turn.emit("voice_transcription_available", "transcription_available", audio_s=result.audio_s,
@@ -21,12 +22,16 @@ def transcribe(recognizer, audio, turn, *, captured_at=None, speech_ended_at=Non
     return result
 
 
-def listen(recognizer, config, request, *, events=None, review=None, suspect_review=None, record=capture):
+def listen(recognizer, config, request, *, events=None, review=None, suspect_review=None, record=capture, wake_audio=None):
     """Produz um pedido revisado e o observador para a sequência do mesmo turno."""
     turn = TurnInteraction(request, request.session_id, events, None)
     started = monotonic()
     try:
         turn.emit("voice_activated", "preparing")
+        if wake_audio is not None and not wake_audio.pcm:
+            turn.checkpoint()
+            turn.emit("voice_no_speech", "idle")
+            return None, None
         recognizer.prepare(turn.checkpoint, turn.emit)
         while True:
             speech_ended_at = None
@@ -37,14 +42,20 @@ def listen(recognizer, config, request, *, events=None, review=None, suspect_rev
                     speech_ended_at = monotonic() - data["end_silence_s"]
                 turn.emit(kind, state, **data)
 
-            turn.emit("voice_opening_input", "opening_input")
-            audio = record(config, turn.checkpoint, capture_event)
+            if wake_audio is None:
+                turn.emit("voice_opening_input", "opening_input")
+                audio = record(config, turn.checkpoint, capture_event)
+            else:
+                audio = wake_audio
             captured_at = monotonic()
             turn.checkpoint()
             if not audio.pcm:
                 turn.emit("voice_no_speech", "idle")
                 return None, None
-            result = transcribe(recognizer, audio, turn, captured_at=captured_at, speech_ended_at=speech_ended_at)
+            result = transcribe(recognizer, audio, turn, captured_at=captured_at, speech_ended_at=speech_ended_at,
+                                word_timestamps=wake_audio is not None)
+            if wake_audio is not None:
+                result = replace(result, text=wake_command(result, audio, config))
             if not result.text.strip():
                 turn.emit("voice_empty_transcript", "idle")
                 return None, None
@@ -58,9 +69,9 @@ def listen(recognizer, config, request, *, events=None, review=None, suspect_rev
             else:
                 text = result.text
             turn.checkpoint()
-            if text is not None:
+            if text is not None or wake_audio is not None:
                 break
-        if not text.strip():
+        if not text or not text.strip():
             turn.emit("voice_discarded", "cancelled")
             return None, None
         turn.emit("voice_request_ready", "processing", voice_s=monotonic() - started)

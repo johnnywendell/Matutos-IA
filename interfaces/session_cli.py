@@ -43,7 +43,7 @@ class SessionCLI(Conversation, CLI):
             print(HELP)
             print(SESSION_HELP)
         elif command == "/model" and value == "defaults":
-            if self.manager:
+            if self.manager and self.manager.active:
                 self.manager.modify(self.manager.active, settings={})
             self.overrides = {}
             print("Configuração global aplicada à sessão.")
@@ -65,7 +65,7 @@ class SessionCLI(Conversation, CLI):
                      "teto_modelo_bytes": model.context_budget,
                      "sumarizacao": self.agent.context.summary_status, **self.agent.context.last, "tarefa": self.agent.context.task})
         elif command == "/clear":
-            if self.manager:
+            if self.manager and self.manager.active:
                 self.manager.clear()
             super().command(line)
         elif command == "/memories" or command == "/memory":
@@ -85,6 +85,8 @@ class SessionCLI(Conversation, CLI):
                 return
             raise AssistenteError("Este comando exige uma sessão persistente.")
         active = manager.active
+        if active is None and command in {"/history", "/session", "/metrics", "/rename"}:
+            raise AssistenteError("Crie ou retome uma sessão primeiro.")
         if command == "/new":
             session = self.new()
             print("Nova sessão", session["id"])

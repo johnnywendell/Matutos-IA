@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import logging
 import re
 from collections.abc import Callable, Collection
@@ -58,8 +60,10 @@ class ToolRegistry:
         return None
 
     def _unavailability(self, tool):
-        if not self.configured(tool):
-            return "desabilitada na configuração"
+        if not self.skill_enabled(tool.skill_id):
+            return "Skill desabilitada"
+        if not self.enabled(tool):
+            return "ferramenta ou grupo desabilitado"
         return self._runtime_limit(self.runtime(tool))
 
     def available(self, tool):
@@ -135,10 +139,14 @@ class ToolRegistry:
     def execute(self, name: str, args: dict, allowed: Collection[str], permissions: Permissions, before_run=None) -> dict:
         tool = self.get(name)
         permissions = self.permissions or permissions
-        if name not in allowed or not self._allowed(name):
-            raise ToolError("Ferramenta indisponível neste perfil.")
+        if not self._allowed(name):
+            raise ToolError("Ferramenta indisponível: restrição do perfil do agente.")
         if reason := self._unavailability(tool):
             raise ToolError(f"Ferramenta indisponível: {reason}.")
+        if name not in allowed:
+            if permissions.blocks_schema(tool):
+                raise ToolError("Execução proibida pela autorização.", state="proibida")
+            raise ToolError("Ferramenta indisponível para esta solicitação no perfil ativo.")
         start = monotonic()
         outcome = "erro"
         try:

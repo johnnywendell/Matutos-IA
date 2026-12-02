@@ -13,8 +13,8 @@ class OpenAICompatibleProvider(JSONEndpoint):
         self.list_models()
         return "Endpoint de modelos disponível"
 
-    def list_models(self):
-        data = self._request("/models").get("data")
+    def list_models(self, *, timeout=None):
+        data = (self._request("/models") if timeout is None else self._request("/models", timeout=timeout)).get("data")
         if not isinstance(data, list) or any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in data):
             raise ProviderError("Lista de modelos inválida.")
         return [item["id"] for item in data]

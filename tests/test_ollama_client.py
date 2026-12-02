@@ -76,3 +76,37 @@ class OllamaTest(unittest.TestCase):
             with patch.object(self.client, "_request", return_value={"message": message, "done": True}):
                 with self.assertRaises(ProviderError):
                     self.client.chat(MODEL, [], [])
+
+
+class OllamaInstallationTest(unittest.TestCase):
+    def test_doctor_catalog_empty_multiple_missing_refused_and_timeout(self):
+        from core.models import Models
+        from interfaces.admin import provider_catalog
+        from providers.registry import Providers
+
+        providers = Providers({"default": "fixture", "providers": {"fixture": {
+            "type": "ollama", "endpoint": "http://localhost:18123", "timeout_seconds": 17,
+        }}})
+        models = Models({"roles": {"default": "fixture/antigo"}}, providers)
+        with patch("providers.http.http.client.HTTPConnection") as connect:
+            conn = connect.return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            for names in ([], ["um:latest", "dois:latest"]):
+                with self.subTest(names=names):
+                    response.read.return_value = json.dumps({"models": [{"name": name} for name in names]}).encode()
+                    report = provider_catalog(models, probe=True)["fixture"]
+                    self.assertEqual(report["estado"], "consultado")
+                    self.assertEqual(report["modelos"], sorted("fixture/" + name for name in names))
+                    self.assertEqual(report["configurados_ausentes"], ["fixture/antigo"])
+                    connect.assert_called_with("127.0.0.1", 18123, timeout=4)
+                    self.assertEqual(conn.request.call_args.args[:2], ("GET", "/api/tags"))
+            for error, message in ((ConnectionRefusedError(), "Conexão recusada"), (TimeoutError(), "Tempo limite")):
+                with self.subTest(error=type(error)):
+                    conn.request.side_effect = error
+                    report = provider_catalog(models, probe=True)["fixture"]
+                    self.assertEqual(report["estado"], "indisponível")
+                    self.assertIn(message, report["motivo"])
+                    self.assertIsNone(report["configurados_ausentes"])
+            conn.request.side_effect = None
+            self.assertEqual(provider_catalog(models)["fixture"]["estado"], "consultado")

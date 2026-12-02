@@ -16,8 +16,15 @@ def path_options(parser, *, subordinate=False):
         parser.add_argument(f"--{name}-dir", **settings)
 
 
-def parser_for():
-    parser = argparse.ArgumentParser(description="Harness de IA para Linux")
+def parser_for(*, graphical=False):
+    class Parser(argparse.ArgumentParser):
+        def __init__(self, *args, **kwargs):
+            if graphical and sys.version_info >= (3, 14):
+                kwargs["color"] = False
+            super().__init__(*args, **kwargs)
+
+    parser = Parser(prog="assistente" if graphical else None, description="Harness de IA para Linux")
+    parser.example = "--gui"
     parser.add_argument("--version", action="version", version=f"assistente {VERSION}")
     path_options(parser)
     parser.add_argument("--model", metavar="MODELO")
@@ -30,12 +37,14 @@ def parser_for():
     parser.add_argument("--voice", action="store_true", help="Habilita ativação manual com /voice listen")
     commands = parser.add_subparsers(dest="command")
 
-    def command(name, help):
-        sub = commands.add_parser(name, help=help)
+    def command(name, help, *, example=None):
+        sub = commands.add_parser(name, help=help, description=help)
+        if example is not None:
+            sub.example = example
         path_options(sub, subordinate=True)
         return sub
 
-    voice = command("voice", "Diagnóstico, modelos e transcrição local")
+    voice = command("voice", "Diagnóstico, modelos e transcrição local", example="status")
     actions = voice.add_subparsers(dest="action", required=True)
     for name in ("devices", "status", "models"):
         actions.add_parser(name)
@@ -58,15 +67,18 @@ def parser_for():
     setup.add_argument("--configure-voice", action="store_true", help="Inclui preferências de voz no setup guiado")
     setup.add_argument("--non-interactive", action="store_true")
     setup.add_argument("--from-config", metavar="DIRETÓRIO")
-    doctor = command("doctor", "Diagnóstico local")
+    doctor = command("doctor", "Diagnóstico local", example="--details")
     doctor.add_argument("--details", action="store_true")
-    config = command("config", "Caminho e validação de arquivos")
+    doctor.add_argument("--providers", action="store_true", help="Consulta os catálogos configurados, inclusive endpoints remotos autorizados")
+    config = command("config", "Caminho e validação de arquivos", example="validate")
     config.add_argument("action", choices=("path", "validate"), nargs="?", default="path")
     models = command("models", "Catálogo de modelos")
     models.add_argument("action", choices=("refresh",), nargs="?", default="")
-    skills = command("skills", "Catálogo e habilitação de Skills")
-    skills.add_argument("action", choices=("info", "enable", "disable"), nargs="?")
-    skills.add_argument("skill_id", nargs="?")
+    for name, purpose in (("skills", "Catálogo e habilitação de Skills"),
+                          ("tools", "Catálogo e habilitação individual de ferramentas")):
+        sub = command(name, purpose, example="info system" if name == "skills" else "info obter_informacoes_sistema")
+        sub.add_argument("action", choices=("info", "enable", "disable"), nargs="?")
+        sub.add_argument("identity", nargs="?", metavar="ID")
     command("providers", "Instâncias configuradas")
     backup = command("backup", "Backup local de configuração e dados")
     restore = command("restore", "Restauração em diretórios novos")
@@ -146,9 +158,10 @@ def execute(paths, options):
             from interfaces.admin import installation_report
             from environment.applications import system_config
             from environment.gui import report as gui_report
+            from interfaces.voice_cli import status as voice_status
             env = Environment(system_config({}))
             display({"harness": VERSION, "instalacao": installation_report(paths),
-                     "sistema": env.info(), "modulos": env.modules(), "desktop_qt": gui_report(),
+                     "sistema": env.info(), "modulos": env.modules(), "desktop_qt": gui_report(), "voz": voice_status(paths),
                      "configuracao": "inválida" if paths.config.exists() else "ausente", "erro": str(exc)})
         elif not paths.config.exists():
             print("Configuração ausente. Execute assistente setup.", file=sys.stderr)
@@ -159,12 +172,18 @@ def execute(paths, options):
     from main import build_cli
     if command:
         cli = build_cli(options, configuration=config, inspect=True)
+        if command == "doctor":
+            cli.probe_providers = options.providers
         argument = ("details" if options.details else "") if command == "doctor" else getattr(options, "action", "")
-        if command == "skills":
-            if bool(options.action) != bool(options.skill_id):
-                raise ValueError("Use skills ou skills info|enable|disable ID.")
+        if command in {"skills", "tools"}:
+            if bool(options.action) != bool(options.identity):
+                raise ValueError(f"Use {command} ou {command} info|enable|disable ID.")
+            if command == "tools":
+                from interfaces.admin import tool_command
+                tool_command(cli, options.action, options.identity)
+                return 0
             if options.action:
-                admin(cli, "/skill", f"{options.action} {options.skill_id}")
+                admin(cli, "/skill", f"{options.action} {options.identity}")
                 return 0
             argument = ""
         admin(cli, "/" + command, argument)
@@ -172,13 +191,10 @@ def execute(paths, options):
     agent = options.agent or config.default
     if agent not in config.agents:
         raise AssistenteError("Agente desconhecido. Consulte /agents.")
-    if not options.model and config.model_for(config.agents[agent], optional=True) is None:
-        print("O chat exige um modelo principal. Execute assistente setup.", file=sys.stderr)
-        return 1
     if options.temporary:
         import logging
         logging.disable(logging.CRITICAL)
-    cli = build_cli(options, configuration=config)
+    cli = build_cli(options, configuration=config, allow_unconfigured=True)
     try:
         if options.voice:
             cli.voice_command("on")

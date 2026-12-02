@@ -1,0 +1,10 @@
+{
+  "seed": 20261202,
+  "model_version": "0.3.0",
+  "feature_frames": 16,
+  "cooldown_s": 1.0,
+  "augmentations": 2,
+  "hard_windows_per_clip": 5,
+  "real_positive_weight": 4,
+  "min_calibration_recall": 0.95
+}

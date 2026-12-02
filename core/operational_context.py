@@ -25,6 +25,7 @@ class OperationalContext:
         self.completed.clear()
         self.errors.clear()
         self.recovery.clear()
+        self.evidence.clear()
 
     def record(self, name, result):
         self.last_action = name

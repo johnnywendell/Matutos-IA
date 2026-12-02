@@ -5,6 +5,8 @@ from . import admin
 from .cli import confirm
 from .session_cli import SessionCLI, display
 
+VOICE_HELP = "/voice on|off|listen|status|devices|models|model NOME"
+
 WEB_HELP = ("/web [status|on|off|stats]  /browser [start|show|hide|tabs|close|profile [NOME]|open URL]\n"
             "/browser current|inspect|diagnostics|back|forward|reload|search TERMO|screenshot\n"
             "/task [status|cancel]  /sources  /downloads  /research [mode fast|normal|deep]")
@@ -70,7 +72,7 @@ class WebCLI(SessionCLI):
             if command == "/help":
                 print(WEB_HELP)
                 print(admin.HELP)
-                print("/voice on|off|listen|status|devices|models|model NOME")
+                print(VOICE_HELP)
             return
         if command == "/browser" and (not self.agent.selection or "navegador" not in self.agent.selection.extra
                                       or not self.agent.registry.configured(self.agent.registry.get("navegador"))):

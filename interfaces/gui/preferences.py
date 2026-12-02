@@ -2,7 +2,8 @@
 from dataclasses import asdict, dataclass
 
 from core.config_io import read_object
-from core.installation import apply_config, fingerprint, safe_path, stage_config, update_json, write_file
+from core.config_management import publish
+from core.installation import fingerprint, safe_path
 
 
 @dataclass(frozen=True)
@@ -34,10 +35,6 @@ class Preferences:
         if self == previous:
             return
         original = fingerprint(paths.config)
-        with stage_config(paths, paths.config) as staged:
-            if fingerprint(staged.config) != original or self.load(staged.config) != previous:
-                raise ValueError("As preferências gráficas mudaram em outra instância.")
-            if not (staged.config / "gui.json").exists():
-                write_file(staged.config / "gui.json", b"{}")
-            update_json(staged.config, "gui", asdict(self))
-            apply_config(paths, staged, original)
+        if self.load(paths.config) != previous:
+            raise ValueError("As preferências gráficas mudaram em outra instância.")
+        publish(paths, original, {"gui": asdict(self)})

@@ -17,6 +17,8 @@ from time import monotonic
 from core.exceptions import AssistenteError
 from core.process import run_command
 
+from .errors import failure
+
 RATE = 16000
 FRAME_MS = 20
 MAX_WAV_BYTES = 25 * 1024 * 1024
@@ -45,8 +47,8 @@ class InputDevice:
 def portaudio():
     try:
         import sounddevice
-    except (ImportError, OSError) as exc:
-        raise AssistenteError("SoundDevice ou a biblioteca PortAudio está indisponível.") from exc
+    except Exception as exc:
+        raise failure("SoundDevice/PortAudio", exc, "Confira o componente e a biblioteca nativa do ambiente virtual.") from exc
     return sounddevice
 
 
@@ -59,7 +61,7 @@ def devices(sd=None):
                                  item["max_input_channels"], round(item["default_samplerate"]), index == default)
                      for index, item in enumerate(sd.query_devices()) if item["max_input_channels"] > 0)
     except sd.PortAudioError as exc:
-        raise AssistenteError("Falha ao enumerar entradas do PortAudio.") from exc
+        raise failure("PortAudio", exc, "Confira o acesso aos dispositivos de entrada.") from exc
 
 
 def probe_devices():
@@ -76,7 +78,7 @@ except AssistenteError as exc:
     result = run_command([sys.executable, "-c", code], str(Path(__file__).resolve().parents[1]),
                          4, 65536, env=os.environ.copy())
     if result["timeout"]:
-        raise AssistenteError("PortAudio excedeu o tempo limite de enumeração.")
+        raise AssistenteError("PortAudio excedeu o tempo limite de enumeração. Confira o acesso à sessão de áudio e aos dispositivos de entrada.")
     try:
         response = json.loads(result["stdout"])
         if result["ok"] and not result["truncated"]:
@@ -105,18 +107,22 @@ def input_stream(sd, device, rate, callback):
             stream.start()
             yield stream
     except sd.PortAudioError as exc:
-        raise AssistenteError("Falha no microfone PortAudio. Verifique conexão, seleção e acesso.") from exc
+        raise failure("Falha no microfone PortAudio", exc, "Confira conexão, seleção e acesso.") from exc
 
 
-def capture(config, checkpoint, emit, *, sd=None):
-    start = monotonic()
+@contextmanager
+def microphone(config, checkpoint, *, sd=None, require_16k=False):
     checkpoint()
-    sd = sd or portaudio()
+    if sd is None:
+        select_device(probe_devices(), config.device)
+        sd = portaudio()
     device = select_device(devices(sd), config.device)
     try:
         sd.check_input_settings(device=device.id, channels=1, dtype="int16", samplerate=RATE)
         rate = RATE
-    except sd.PortAudioError:
+    except sd.PortAudioError as exc:
+        if require_16k:
+            raise failure("Microfone para Matuto", exc, "Selecione uma entrada com PCM mono a 16 kHz.") from exc
         rate = device.rate
         if not 8000 <= rate <= 192000:
             raise AssistenteError("Taxa de entrada fora dos limites suportados.")
@@ -133,31 +139,44 @@ def capture(config, checkpoint, emit, *, sd=None):
             dropped.set()
 
     checkpoint()
+    with input_stream(sd, device, rate, enqueue) as stream:
+        def blocks():
+            last_block = monotonic()
+            while True:
+                checkpoint()
+                if dropped.is_set():
+                    raise AssistenteError("O fluxo de áudio perdeu amostras.")
+                if not stream.active:
+                    raise AssistenteError("Microfone desconectado ou fluxo interrompido.")
+                try:
+                    block = queue.get(timeout=0.05)
+                except Empty:
+                    if monotonic() - last_block > 1:
+                        raise AssistenteError("O microfone deixou de fornecer amostras.")
+                else:
+                    checkpoint()
+                    yield block
+                    last_block = monotonic()
+
+        yield blocks(), rate, device.name
+
+
+def capture(config, checkpoint, emit, *, sd=None):
+    start = monotonic()
     opened = None
     try:
-        with input_stream(sd, device, rate, enqueue) as stream:
+        with microphone(config, checkpoint, sd=sd) as (blocks, rate, device):
             opened = monotonic()
-            emit("voice_listening", "listening", device=device.name, rate=rate, open_s=opened - start)
+            emit("voice_listening", "listening", device=device, rate=rate, open_s=opened - start)
             deadline = opened + config.start_timeout_s + config.max_duration_s + 1
 
-            def blocks():
-                last_block = opened
-                while monotonic() < deadline:
-                    checkpoint()
-                    if dropped.is_set():
-                        raise AssistenteError("O fluxo de áudio perdeu amostras.")
-                    if not stream.active:
-                        raise AssistenteError("Microfone desconectado ou fluxo interrompido.")
-                    try:
-                        yield queue.get(timeout=0.1)
-                    except Empty:
-                        if monotonic() - last_block > 1:
-                            raise AssistenteError("O microfone deixou de fornecer amostras.")
-                    else:
-                        last_block = monotonic()
-                raise AssistenteError("Tempo limite do fluxo de áudio.")
+            def bounded():
+                for block in blocks:
+                    if monotonic() >= deadline:
+                        raise AssistenteError("Tempo limite do fluxo de áudio.")
+                    yield block
 
-            audio = speech_window(blocks(), rate, config, emit)
+            audio = speech_window(bounded(), rate, config, emit)
     except (KeyboardInterrupt, AssistenteError):
         if opened is not None:
             emit("voice_input_released", "input_released")

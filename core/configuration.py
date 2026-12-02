@@ -68,15 +68,20 @@ class Configuration:
         self.prompts = {}
         for name, profile in self.agents.items():
             self.validate_profile(name, profile)
-        tools = read("config/tools.json")
-        self.skills = tools.get("skills", {})
-        self.groups, self.disabled = tools.get("groups", {}), tools.get("disabled_tools", [])
-        if (set(tools) - {"groups", "skills", "disabled_tools"} or not isinstance(self.skills, dict)
-                or any(key not in SKILLS or type(value) is not bool for key, value in self.skills.items()) or not isinstance(self.groups, dict)
-                or any(key not in GROUPS or type(value) is not bool for key, value in self.groups.items())
-                or not isinstance(self.disabled, list)
-                or any(not isinstance(name, str) or name not in TOOLS and name != "pesquisar_no_site" for name in self.disabled)):
+        self.load_tools(read("config/tools.json"))
+
+    def load_tools(self, tools=None):
+        if tools is None:
+            tools = read_object(self.paths.config / "tools.json")
+        skills = tools.get("skills", {})
+        groups, disabled = tools.get("groups", {}), tools.get("disabled_tools", [])
+        if (set(tools) - {"groups", "skills", "disabled_tools"} or not isinstance(skills, dict)
+                or any(key not in SKILLS or type(value) is not bool for key, value in skills.items()) or not isinstance(groups, dict)
+                or any(key not in GROUPS or type(value) is not bool for key, value in groups.items())
+                or not isinstance(disabled, list)
+                or any(not isinstance(name, str) or name not in TOOLS and name != "pesquisar_no_site" for name in disabled)):
             raise ValueError("Configuração inválida em tools.json.")
+        self.skills, self.groups, self.disabled = skills, groups, disabled
 
     def validate_profile(self, name, profile):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
@@ -138,17 +143,12 @@ class Configuration:
         return tool.category in profile.get("tool_groups", ()) or tool.name in profile.get(field, ())
 
     def set_skill(self, identity, enabled):
-        from .installation import apply_config, fingerprint, stage_config, update_json
+        from .config_management import publish, read_documents
 
         if identity not in SKILLS or type(enabled) is not bool:
             raise ValueError("Skill ou estado inválido.")
-        original = fingerprint(self.paths.config)
-        with stage_config(self.paths, self.paths.config) as staged:
-            if fingerprint(staged.config) != original:
-                raise ValueError("A configuração mudou durante a cópia. Tente novamente.")
-            tools = read_object(staged.config / "tools.json")
-            tools.setdefault("skills", {})[identity] = enabled
-            update_json(staged.config, "tools", tools)
-            backup = apply_config(self.paths, staged, original)
-        self.skills = tools["skills"]
+        original, documents = read_documents(self.paths, ("tools",))
+        documents["tools"].setdefault("skills", {})[identity] = enabled
+        candidate, backup = publish(self.paths, original, documents)
+        self.skills = candidate.skills
         return backup

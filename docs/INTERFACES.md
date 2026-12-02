@@ -43,3 +43,10 @@ Para abertura de desktop, o resultado pode trazer `solicitacao_enviada`, `proces
 ## Origem de voz
 
 O adaptador prepara um pedido de origem `voice` com o ID da sessão e do agente ativos. Captura, STT, revisão e cancelamento emitem `InteractionEvent`. O observador recebe a sequência contínua ao encaminhar o pedido revisado para `Agent.interact`. Eventos administrativos carregam métricas e estados. A interface revisa o texto usando `Transcription` e continua apresentando `PermissionRequest` pelo mecanismo existente.
+
+
+## Administração na GUI
+
+O controlador enfileira trabalhos de catálogo, edição, memória e diagnóstico para o QThread. O método `run()` mantém uma única chamada Python ativa durante a vida do runtime. Assim o dispatcher síncrono do Playwright pode manter seu loop asyncio entre trabalhos. No fechamento, a GUI recusa novos pedidos e cancela o pedido ativo, acordando também uma decisão pendente. O worker conclui o trabalho ativo, libera STT, contexto, navegador e driver, e salva as preferências da janela. As conexões SQLite são fechadas no escopo de cada operação. A GUI aguarda a saída do QThread antes de aceitar o fechamento. A interface mantém a revisão e a confirmação visual, e o worker mantém a cópia dos documentos lidos e rejeita conflitos de configuração. Catálogos, configurações preparadas e resultados administrativos não entram no contexto de inferência.
+
+O teste de microfone usa `voice.interaction.listen` com o mesmo reconhecedor e captura da conversa. Seu callback devolve o resultado à central de voz e encerra a preparação do pedido antes de entrar em `Agent.interact`. A apresentação inclui métricas do áudio e do processamento.

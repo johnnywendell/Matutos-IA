@@ -70,7 +70,7 @@ class CLI:
         self.alias = alias
 
     def run(self) -> None:
-        print(f"Harness IA {version()} ·", self.models[self.alias].identity, "· /help")
+        print(f"Harness IA {version()} ·", self.models[self.alias].identity if self.alias else "sem modelo · /models refresh", "· /help")
         while True:
             try:
                 message = input("\nVocê › ").strip()
@@ -149,6 +149,9 @@ class CLI:
             for tool in self.agent.registry.list(self.agent.allowed):
                 print(tool.name, "·", tool.risk, "·", tool.description)
         elif command == "/status":
+            if self.alias is None:
+                print("Sem modelo selecionado · /models refresh")
+                return
             print("Modelo", self.models[self.alias].name, "· Turnos", len(self.agent.context.turns))
             if hasattr(self.models, "providers"):
                 print("Provedor", self.models[self.alias].provider)

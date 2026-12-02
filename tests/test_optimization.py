@@ -16,7 +16,7 @@ from core.tool_registry import Tool, ToolRegistry, object_schema
 from interfaces.cli import CLI
 from internet.http_client import Response
 from internet.service import WebService
-from core.runtime import ROOT, read_config
+from harness_fixture import ROOT, read_config
 from storage.database import Database
 from tools.web import WebSelection, tools_for
 

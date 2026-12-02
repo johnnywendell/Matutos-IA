@@ -33,7 +33,7 @@ class IntegrationTest(unittest.TestCase):
         from dataclasses import replace
         from unittest.mock import patch
 
-        from main import build_cli
+        from harness_fixture import build_cli
 
         with patch("core.runtime.configure"), patch("core.runtime.Environment.desktop", return_value={"estado": "ok"}), patch("environment.applications.Applications._resolve", return_value=(("/usr/bin/fixture",), "fixture")), patch("tools.desktop.launch", return_value={"ok": True}) as launch:
             cli = build_cli()
@@ -63,8 +63,8 @@ class IntegrationTest(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from core.runtime import read_config
-        from main import build_cli
+        from harness_fixture import read_config
+        from harness_fixture import build_cli
 
         name = os.environ.get("OLLAMA_TEST_MODEL", "qwen3.5:9b")
         alias = {"qwen3.5:9b": "9b", "qwen3:14b": "14b"}[name]

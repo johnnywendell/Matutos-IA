@@ -56,7 +56,7 @@ def tools_for(web, selector):
              web.read, "web_read", Risk.WEB, Policy.ALLOW),
         Tool("consultar_fontes", "Lista referências recentes desta sessão.",
              object_schema({}), lambda: {"fontes": list(web.sources.items.values())[-5:]}, "web_read", Risk.READ, Policy.ALLOW),
-        Tool("navegador", "Navega por URL solicitada, alias ou fonte. inspect filtra controles. diagnostics mostra falhas.",
+        Tool("navegador", "Controla abas do navegador gerenciado para inspeção e interação. Para apenas abrir um site para o usuário, use abrir_site. inspect filtra controles e diagnostics mostra falhas.",
              object_schema({"action": choices("navigate", "inspect", "new", "switch", "close_tab", "tabs", "back", "forward", "reload", "scroll", "find", "tables", "current", "diagnostics"),
                             "reference": STR, "tab": SHORT, "element": SHORT, "term": SHORT, "offset": NUM, "kind": choices("search", "search_controls", "results"),
                             "role": choices("button", "link", "searchbox", "textbox", "combobox", "checkbox", "menuitem", "tab")}, ("action",)),
@@ -96,6 +96,7 @@ class WebSelection:
         self.groups = set()
         self.is_public_task = False
         self.finished_research = False
+        self.desktop_open = False
 
     def browser_plan(self, text):
         web = self.web
@@ -120,8 +121,9 @@ class WebSelection:
         search_field = bool(re.search(r"(?:campo|barra|caixa|interface) (?:de )?(?:pesquisa|busca)", text, re.I))
         open_site = reference and re.match(r"\s*(?:abr[ae]|acess[ae]|entr[ae])\b", text, re.I)
         if re.search(r"navegador padrão|navegador pessoal", text, re.I):
+            self.desktop_open = True
             return None
-        controlled = bool(open_site or visual or re.search(r"navegador (?:controlado|do assistente|aberto)|elementos da página|campo de pesquisa|barra de pesquisa", text, re.I)
+        controlled = bool(visual or re.search(r"navegador (?:controlado|do assistente|aberto)|elementos da página|campo de pesquisa|barra de pesquisa", text, re.I)
                           or search_field or reference and (re.search(r"\b(?:abr[ae]|acess[ae]|acessar|entr[ae])\b.*\b(?:pesquis|busqu|procur|cliqu|naveg)", text, re.I)
                                             or any(re.search(r"\b(?:n[ao]|em)\s+" + re.escape(alias) + r"(?!\w)", text, re.I)
                                                    for site in sites for alias in site["aliases"])
@@ -131,6 +133,7 @@ class WebSelection:
                                               or re.match(r"\s*agora\b", text, re.I))
                           and not re.search(r"na (?:internet|web)|fontes oficiais|minhas memórias", text, re.I))
         if not controlled:
+            self.desktop_open = bool(open_site)
             return None
         def step(action, label, **args):
             return ("navegador", {"action": action, **args}, label)
@@ -207,6 +210,7 @@ class WebSelection:
         self.web.begin(text, model)
         self.is_public_task = self.web.public_scope
         self.model_search = False
+        self.desktop_open = False
         plan = self.browser_plan(text) if self.web.enabled else None
         self.search_opener = None
         self.recovering = False
@@ -404,6 +408,8 @@ class WebSelection:
 
     def enable(self, grupo):
         category = GROUPS[grupo]
+        if self.desktop_open and category in {"browser", "vision"}:
+            return {"ok": False, "erro": "A abertura simples de URL pertence à ferramenta abrir_site do desktop."}
         if not any(tool.category == category for tool in self.registry.list(self.extra)):
             return {"ok": False, "erro": "Capacidade indisponível no perfil."}
         # Mantém a seleção compacta. Grupos continuam disponíveis por nova descoberta.

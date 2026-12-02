@@ -19,7 +19,7 @@ from core.session import SessionManager
 from core.summarizer import Summarizer
 from core.tool_registry import Tool, ToolRegistry, object_schema
 from interfaces.session_cli import SessionCLI
-from main import build_cli
+from harness_fixture import build_cli
 from memory.manager import MemoryManager
 from storage.database import Database
 from storage.memory_repository import MemoryRepository
@@ -297,7 +297,7 @@ class PersistenceTest(unittest.TestCase):
 
     def test_temporary_no_db_or_logs_and_read_only_opt_in(self):
         settings = {"database_path": str(self.path)}
-        from core.runtime import read_config
+        from harness_fixture import read_config
 
         def config(path):
             return {**read_config(path), **(settings if path == "config/settings.json" else {})}

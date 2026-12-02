@@ -45,15 +45,15 @@ class Runtime(NamedTuple):
     default_model: str | None
 
 
-def build_harness(options=None, *, configuration=None, agent_id=None, inspect=False):
-    config = configuration or Configuration(RuntimePaths.select("development"), read_config)
+def build_harness(options=None, *, configuration=None, agent_id=None, inspect=False, allow_unconfigured=False):
+    config = configuration or Configuration(RuntimePaths.select("development", root=ROOT), read_config)
     settings = config.settings
     agent_id = agent_id or getattr(options, "agent", None) or config.default
     if agent_id not in config.agents:
         raise AssistenteError("Agente desconhecido. Consulte /agents.")
     profile = config.agents[agent_id]
     client, models = config.providers, config.models
-    model = config.models.select(options.model) if getattr(options, "model", None) else config.model_for(profile, optional=inspect)
+    model = config.models.select(options.model) if getattr(options, "model", None) else config.model_for(profile, optional=inspect or allow_unconfigured)
     default = model.identity if model else None
     environment = Environment(config.system)
     web = memory = service = None
@@ -100,7 +100,7 @@ def build_harness(options=None, *, configuration=None, agent_id=None, inspect=Fa
         if tool.category == "terminal":
             return {"disponivel": any(which(argv[0], path=SYSTEM_PATH) for argv in COMMANDS)}
         if tool.name == "ler_pdf" and not environment.modules()["pymupdf"]:
-            return {"disponivel": False, "motivo": "PyMuPDF ausente"}
+            return {"disponivel": False, "instalada": False, "motivo": "PyMuPDF ausente. Instale o extra pdf."}
         if tool.category in {"browser", "vision"}:
             available, reason = browser_state(web.browser.headless)
             return {"disponivel": available, "motivo": reason, "configurada": True,
@@ -109,10 +109,10 @@ def build_harness(options=None, *, configuration=None, agent_id=None, inspect=Fa
         if tool.category.startswith("web_") or tool.category == "documents":
             modules = environment.modules()
             if tool.name in {"ler_pagina", "pesquisar_aprofundado"} and not modules["bs4"]:
-                return {"disponivel": False, "motivo": "Instale o extra internet para leitura de HTML.",
+                return {"disponivel": False, "instalada": False, "motivo": "Instale o extra internet para leitura de HTML.",
                         "ativa_na_sessao": web.enabled}
             if tool.category == "web_search" and web.config["providers"] == ["ddgs"] and not modules["ddgs"]:
-                return {"disponivel": False, "motivo": "DDGS ausente. Instale o extra internet ou configure outro provedor.",
+                return {"disponivel": False, "instalada": False, "motivo": "DDGS ausente. Instale o extra internet ou configure outro provedor.",
                         "ativa_na_sessao": web.enabled}
             return {"disponivel": True, "ativa_na_sessao": web.enabled}
         return {"disponivel": True}

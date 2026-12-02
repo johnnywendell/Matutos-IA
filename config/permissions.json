@@ -4,18 +4,18 @@
     "capture_screenshot": "allow",
     "click_navigation": "allow",
     "delete_profile": "ask",
-    "fill_form": "ask",
+    "fill_form": "allow",
     "fill_search": "allow",
     "submit_search": "allow",
     "inspect_page": "allow",
-    "interact": "ask",
+    "interact": "allow",
     "navigate_public": "allow",
     "submit_form": "ask"
   },
   "desktop": {
     "open_application": "allow",
     "open_folder": "allow",
-    "open_file": "ask",
+    "open_file": "allow",
     "open_website": "allow"
   },
   "documents": {

@@ -1,41 +1,35 @@
-# Assistente IA 0.7.0
+# Assistente IA 0.8.0
 
-Infraestrutura Python para conectar modelos de IA às capacidades de computadores Linux. O Harness gerencia sessões, contexto, memória e políticas. O perfil pessoal acompanha a instalação e os adaptadores aceitam a API nativa do Ollama e APIs OpenAI Chat Completions compatíveis.
+O Assistente IA é um Harness experimental para Linux. Ele conecta um modelo de linguagem a ferramentas locais e mantém regras de permissão por operação. Oferece terminal e desktop Qt, sessões e memória local, diagnóstico, leitura web e de documentos, navegador controlado e entrada de voz opcional.
 
-## Requisitos e início
+O Harness usa provedores configurados pelo operador, como Ollama local ou uma API compatível. A instalação completa adiciona as bibliotecas Python. O servidor de inferência, os modelos, os componentes nativos e os pesos de voz são preparados pelo operador. A GUI e os diagnósticos funcionam sem um modelo de conversa disponível.
 
-Use Linux e Python 3.11 ou superior. Para uma instalação por usuário com pipx disponível, execute na raiz do checkout:
+## Instalação rápida
 
-```sh
-pipx install .
-assistente setup
-assistente doctor
-assistente skills
-assistente --gui
-assistente
-```
-
-Em uma instalação existente, verifique primeiro `command -v assistente`. Para instalar em um ambiente virtual dedicado ou habilitar extras, consulte o [guia de instalação](docs/INSTALLATION.md).
-
-Para desenvolver com os arquivos do próprio checkout:
+Depois de clonar o projeto, execute no checkout com Python 3.14:
 
 ```sh
-cd ~/assistente-ia
-venv/bin/python -m pip install .
-venv/bin/python main.py --gui --model 9b
-venv/bin/python main.py
-venv/bin/python main.py --temporary --model 14b
+python3 -m venv .venv
+.venv/bin/python -m pip install ".[full]"
+.venv/bin/assistente setup --non-interactive
+.venv/bin/assistente doctor
+.venv/bin/assistente
+.venv/bin/assistente --gui
 ```
 
-O setup pode terminar antes da escolha do provedor e do modelo. Use `assistente models refresh` para consultar explicitamente os provedores configurados. O diagnóstico funciona sem consultas de inferência.
+Use `.venv/bin/python main.py --mode installed` ou acrescente `--gui` para iniciar diretamente do código-fonte. A instalação mínima usa `.venv/bin/python -m pip install .`. Veja a preparação Linux, o Ollama, os extras e a matriz testada no [guia de instalação](docs/INSTALLATION.md).
 
 ## Interface gráfica
 
 Use `assistente --gui` para abrir a janela ou `assistente` para conversar no terminal. A janela inclui histórico, seleção de modelo e agente, revisão de voz e os próprios diálogos de autorização do Harness. Enter envia e Shift+Enter insere uma quebra de linha. Consulte [interface gráfica](docs/GUI.md) para dependências nativas e validação manual.
 
+No seletor da barra lateral, acesse a central de Skills, ferramentas, permissões, modelos, provedores, agentes, memórias, voz, aparência, diagnóstico e comandos. As permissões mantêm os limites do agente e as regras obrigatórias do Harness. O diagnóstico pode ser copiado como relatório técnico sanitizado. A publicação está condicionada à decisão de licença do responsável. Consulte o [relatório RELEASE-001](docs/RELEASE-001.md).
+
 ## Voz local
 
-A instalação padrão inclui as bibliotecas de voz. Coloque os pesos autorizados no diretório de modelos local. Use `voice models` para conferir os pesos, `voice devices` para listar entradas, `--voice` para habilitar a interface e `/voice listen` para iniciar cada gravação. `/voice model NOME` troca o STT da sessão e `voice benchmark` compara modelos com os mesmos WAVs. Veja [instalação de voz, configuração e teste manual](docs/VOICE.md).
+O extra `voice` instala as bibliotecas de voz. Coloque os pesos autorizados no diretório de modelos local. Use `voice models` para conferir os pesos, `voice devices` para listar entradas, `--voice` para habilitar a interface e `/voice listen` para iniciar cada gravação. `/voice model NOME` troca o STT da sessão e `voice benchmark` compara modelos com os mesmos WAVs. Veja [instalação de voz, configuração e teste manual](docs/VOICE.md).
+
+A GUI oferece ativação experimental por Matuto 0.3.0, desabilitada por padrão. Veja a [preparação local e a aceitação no Manjaro](docs/VOICE.md#ativação-experimental-com-matuto).
 
 ## Configuração e seleção
 
@@ -45,7 +39,7 @@ A instalação padrão inclui as bibliotecas de voz. Coloque os pesos autorizado
 - Edite `config/settings.json` para ajustar limites, diagnóstico e caminho do banco. Use `config/internet.json` para ajustar pesquisa, leitura HTTP e navegador. [Navegador](docs/BROWSER.md).
 - Use `config/system.json` para detecção local e preferências de aplicativos. Execute `/doctor` para verificar dependências, hardware e sessão gráfica. [Guia Linux](docs/LINUX.md).
 
-Use `/models refresh` para descobrir modelos e `/model MODELO` para selecionar por identidade ou alias. Os aliases `9b` e `14b` fazem parte da configuração inicial. Use `/model role reasoning` para selecionar pela responsabilidade, `/model info` para conferir capacidades e `/model benchmark MODELO` para um teste textual com dados sintéticos. A troca preserva o histórico da sessão e limpa ajustes temporários. Ctrl+C interrompe o turno. Use `/exit` para sair.
+Use `/models refresh` para descobrir modelos e `/model MODELO` para selecionar por identidade ou alias. Os aliases são definidos em `models.json`. Use `/model role reasoning` para selecionar pela responsabilidade, `/model info` para conferir capacidades e `/model benchmark MODELO` para um teste textual com dados sintéticos. A troca preserva o histórico da sessão e limpa ajustes temporários. Ctrl+C interrompe o turno. Use `/exit` para sair.
 
 ## Sessões e memória
 

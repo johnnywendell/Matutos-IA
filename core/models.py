@@ -50,13 +50,14 @@ class Models(Mapping):
             raise ValueError(f"Identidade de modelo inválida: {key}.")
         return Model(name, **{**self.defaults, **generation_settings(options)}, provider=instance)
 
-    def refresh(self):
+    def refresh(self, *, timeout=None):
         errors = {}
         for instance, active in self.providers.discovery.items():
             if not active:
                 continue
             try:
-                names = self.providers.get(instance).list_models()
+                provider = self.providers.get(instance)
+                names = provider.list_models() if timeout is None else provider.list_models(timeout=timeout)
                 keys = {f"{instance}/{name}" for name in names if name}
                 discovered = {key: self.make(key, {}) for key in keys}
             except (ProviderError, ValueError) as exc:

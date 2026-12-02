@@ -15,8 +15,8 @@ from core.tool_registry import ToolRegistry
 from environment.applications import Applications, system_config
 from environment.detection import Environment, os_release, session
 from environment.hardware import cgroup_limits, convert_bytes, cpu_static, gpu_devices, memory
-from core.runtime import read_config
-from main import build_cli
+from harness_fixture import read_config
+from harness_fixture import build_cli
 from tools.desktop import desktop_tools, launch
 from tools.system import system_tool
 

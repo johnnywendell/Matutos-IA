@@ -45,10 +45,17 @@ O registro do runtime vincula o conjunto de ferramentas do perfil e sua instânc
 
 ## Áudio e transcrição
 
-O microfone só é aberto por comando manual. O PCM fica em memória e o reconhecedor usa pesos e tokenizador locais. Áudio bruto e texto reconhecido ficam fora dos eventos administrativos de voz. O texto enviado ao Harness segue as mesmas políticas de persistência, autorização e transferência das solicitações digitadas. A revisão da transcrição não autoriza operações. Veja [privacidade e cancelamento da voz](VOICE.md).
+O microfone abre sob comando manual ou durante a espera por Matuto, quando o operador habilita esse recurso experimental na GUI. O detector Matuto usa ONNX locais em CPU. O PCM fica em memória e o reconhecedor usa pesos e tokenizador locais. Um turno enviado por ativação usa as mesmas decisões de ferramenta que uma solicitação digitada. Áudio bruto e texto reconhecido ficam fora dos eventos administrativos de voz. O texto enviado ao Harness segue as mesmas políticas de persistência, autorização e transferência das solicitações digitadas. A revisão da transcrição não autoriza operações. Veja [privacidade e cancelamento da voz](VOICE.md).
 
 ## Interface gráfica
 
 As chamadas usam a mesma política do Harness. O diálogo apresenta os argumentos preparados e sua decisão vale para o par de identificadores da solicitação e da autorização. Fechar, cancelar ou deixar o prazo expirar preserva a política de recusa. A execução gráfica conserva as limitações de rede do leitor e o aceite prévio exigido para navegador nativo.
 
 O chat usa texto e Markdown com HTML desativado, descarta referências a imagens e bloqueia a resolução de recursos externos e locais. Links HTTP(S) só oferecem cópia após uma ação explícita. Cartões de ferramenta usam os resultados estruturados filtrados pelo Harness. A janela fecha após conclusão cooperativa e liberação dos serviços. Uma ação externa já executada conserva seu efeito.
+
+
+### Central administrativa Qt
+
+Alterações de configuração usam revisão, staging, validação e backup antes da publicação. A comparação da revisão impede que o editor sobrescreva alterações externas. A confirmação de ferramenta tem uso único e uma mudança de configuração invalida uma aprovação pendente na GUI. As regras obrigatórias e as restrições de perfil continuam participando do cálculo de autorização.
+
+A abertura de sites pelo gerenciador de aplicativos e a navegação gerenciada têm ferramentas e autorizações distintas. A resolução de Downloads consulta o mecanismo XDG e exige um diretório existente. O chat Qt descarta imagens do Markdown e desabilita abertura automática de links. A central de diagnóstico usa campos selecionados das sondagens locais e omite endpoints, nomes de dispositivos de entrada e caminhos de instalação.

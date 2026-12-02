@@ -23,11 +23,12 @@ class OllamaProvider(JSONEndpoint):
             raise ProviderError("Versão inválida do Ollama.")
         return version
 
-    def list_models(self) -> list[str]:
-        return self._names("/api/tags")
+    def list_models(self, *, timeout=None) -> list[str]:
+        return self._names("/api/tags", timeout=timeout)
 
-    def _names(self, path):
-        models = self._request(path).get("models")
+    def _names(self, path, *, timeout=None):
+        result = self._request(path) if timeout is None else self._request(path, timeout=timeout)
+        models = result.get("models")
         if not isinstance(models, list) or any(not isinstance(m, dict) or not isinstance(m.get("name"), str) for m in models):
             raise ProviderError("Lista de modelos inválida.")
         return [m["name"] for m in models]

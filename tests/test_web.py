@@ -20,7 +20,7 @@ from internet.search import SearchManager, SearchQuery
 from internet.security import NetworkPolicy, canonical
 from internet.service import WebService
 from internet.sources import SourceRegistry, WebRepository
-from core.runtime import ROOT, read_config
+from harness_fixture import ROOT, read_config
 from storage.database import Database
 from core.session import SessionManager
 from tools.web import WebSelection, tools_for
@@ -226,7 +226,7 @@ class WebTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("bs4"), "extra web necessário")
     def test_turn_combines_public_web_memory_and_system(self):
         from argparse import Namespace
-        from main import build_cli
+        from harness_fixture import build_cli
 
         with tempfile.TemporaryDirectory() as folder:
             def config(path):

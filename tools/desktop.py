@@ -11,7 +11,7 @@ from core.exceptions import ToolError
 from core.permissions import Policy, Risk
 from core.tool_registry import Tool, object_schema
 
-from .terminal import directory
+from environment.user_dirs import desktop_directory
 
 
 def validate_url(url: str) -> str:
@@ -73,13 +73,13 @@ def desktop_tools(environment):
             raise ToolError("O argumento path é reservado à finalidade file_manager.")
         argv = applications.prepare(app)
         if app == "file_manager":
-            argv += (str(directory(path if path is not None else "~")),)
+            argv += (str(desktop_directory(path if path is not None else "~")),)
         if app == "browser" and argv == applications.opener():
             argv += ("about:blank",)
         return {"argv": argv, "purpose": app}
 
     def open_folder(args):
-        return {"argv": (*applications.prepare("file_manager"), str(directory(args["path"])))}
+        return {"argv": (*applications.prepare("file_manager"), str(desktop_directory(args["path"])))}
 
     def open_site(args):
         return {"argv": (*applications.prepare("browser"), validate_url(args["url"]))}
@@ -120,9 +120,9 @@ def desktop_tools(environment):
              authorize=lambda permissions, args: permissions.check(
                  "abrir_aplicativo", args, extra=("desktop.open_folder",) if args["purpose"] == "file_manager" else ()),
              definition_schema=lambda: app_schema([key for key in choices if applications.resolve(key)[0]])),
-        Tool("abrir_pasta", "Solicita abertura de uma pasta existente no gerenciador selecionado. Use ~ para a pasta pessoal.",
+        Tool("abrir_pasta", "Solicita abertura de uma pasta existente no gerenciador selecionado. Use ~ para a pasta pessoal ou @downloads para o diretório de Downloads configurado no Linux.",
              object_schema({"path": path}, ("path",)), launch, "desktop", Risk.APP, Policy.ALLOW, prepare=open_folder),
-        Tool("abrir_site", "Solicita abertura de URL HTTP ou HTTPS no navegador de desktop selecionado.",
+        Tool("abrir_site", "Solicita abertura de URL HTTP ou HTTPS no navegador de desktop selecionado. Use para abrir um site para o usuário, sem controlar a página.",
              object_schema({"url": {"type": "string", "minLength": 1, "maxLength": 2048}}, ("url",)),
              launch, "desktop", Risk.WEB, Policy.ASK, prepare=open_site),
         Tool("abrir_arquivo", "Solicita abertura de arquivo de texto simples, PDF ou imagem raster após confirmação.",

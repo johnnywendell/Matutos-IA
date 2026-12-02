@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0
+
+- Consolidação RELEASE-001. Define os extras Python, separa a instalação mínima e completa e mantém CLI e GUI disponíveis para configurar e diagnosticar a instalação sem um modelo de conversa.
+- A ativação local usa diretamente ONNX Runtime em CPU, com equivalência de escores ao piloto nos blocos sintéticos avaliados. Os três pesos permanecem externos.
+- Adiciona auditoria de publicação, cópia pública sem arquivos do operador e validação em venv limpo.
+
+- Integra Matuto 0.3.0 à GUI como ativação experimental local em CPU, desabilitada por padrão. Mantém o pipeline e os artefatos de treinamento no piloto.
+- Usa um stream contínuo da detecção até o fim da captura, com pré-rolagem e envio automático configurável. Mantém a revisão manual pelo botão Microfone e as permissões por operação.
+- Adiciona à central ajustes pendentes, persistência compartilhada com a CLI, pausa na sessão e estado de escuta. Os sinais opcionais são reproduzidos após fechar a entrada.
+- Mantém as dependências de detecção e os pesos fora da instalação padrão. A aceitação física do MVP 0.8.0 foi satisfatória segundo o operador. A taxa de falsos disparos prolongados permanece em avaliação.
+
+## 0.7.2
+
+- Mantém o runtime gráfico em uma execução Python contínua do QThread. Fecha o contexto, o navegador e o driver Playwright antes de sair do worker.
+- Exibe habilitação individual, estado publicado, disponibilidade e bloqueios em tabelas de Skills e ferramentas. Destaca edições pendentes e consulta o estado após publicar. A CLI administrativa usa o mesmo caminho de publicação para habilitação individual de ferramentas.
+- Organiza permissões, diagnóstico, ajuda por comando e formulários. A ajuda gráfica desativa cores do argparse e sanitiza sequências de controle.
+- Preserva o fluxo de reconhecimento de voz e os extras opcionais. A aceitação no desktop fica a cargo do operador.
+
+## 0.7.1
+
+- Central Qt para Skills, ferramentas, permissões, modelos, provedores, agentes, memórias, voz, configuração, diagnóstico e ajuda.
+- Edição preparada com revisão de configuração, backup e publicação atômica compartilhada.
+- Isolamento da apresentação de mensagens em quadros Qt, cópia do Markdown de origem e ações de arquivamento e exclusão de sessões.
+- Resolução XDG de Downloads, distinção entre abertura de site e automação de navegador e limpeza da evidência operacional a cada turno.
+- Diagnósticos de componentes de voz e teste de microfone com o pipeline compartilhado. Validação física pendente.
+
 ## 0.7.0
 
 - Interface Qt Widgets com chat, seleção de modelo e agente, sessões, revisão de voz e decisões de ferramenta pelo Harness.
