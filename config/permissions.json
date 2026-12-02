@@ -15,6 +15,7 @@
   "desktop": {
     "open_application": "allow",
     "open_folder": "allow",
+    "open_file": "ask",
     "open_website": "allow"
   },
   "documents": {

@@ -13,7 +13,9 @@ class ProviderHTTPError(ProviderError):
 
 
 class ToolError(AssistenteError):
-    pass
+    def __init__(self, message, *, state=None):
+        super().__init__(message)
+        self.state = state
 
 
 class ContextError(AssistenteError):

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from browser.service import BrowserService
 from browser.vision import VisionService
+from core.paths import RuntimePaths
 from core.config_io import read_object
 from core.exceptions import ToolError
 from core.operational_context import OperationalContext, mentions
@@ -29,7 +30,8 @@ from .sources import HTTP_URL, SourceRegistry, WebRepository
 class WebService:
     def __init__(self, config, root, client, models, session_service, confirm, *, temporary=False):
         validate_config(config, models)
-        catalog = root / "config/sites.json"
+        paths = root if isinstance(root, RuntimePaths) else RuntimePaths.select("development", root=root)
+        catalog = paths.config / "sites.json"
         self.sites = read_object(catalog) if catalog.is_file() else {}
         self.operational = OperationalContext()
         self.draft = None
@@ -51,18 +53,18 @@ class WebService:
         providers = {"ddgs": DDGSProvider(), "wikimedia": WikimediaProvider(self.http), "github": GitHubProvider(self.http)}
         self.searcher = SearchManager([providers[key] for key in config["providers"]], timeout=config["timeout"])
         native_consent = config.get("accept_native_network_risk")
-        if native_consent is None:
-            consent_file = root / "data/browser-native-network-consent"
+        if native_consent is None and paths.mode == "development":
+            consent_file = paths.data / "browser-native-network-consent"
             native_consent = consent_file.is_file() and consent_file.read_text(encoding="utf-8").strip() == "accepted"
         self.browser = BrowserService(policy, engine=config["browser_engine"], headless=config["headless"],
-                                      timeout=config["browser_timeout"], binaries=root / config["browser_binaries"],
+                                      timeout=config["browser_timeout"], binaries=paths.storage(config["browser_binaries"], "cache"),
                                       channel=config.get("browser_channel"), viewport=config.get("browser_viewport"),
                                       locale=config.get("browser_locale", "pt-BR"),
                                       accept_native_network_risk=native_consent)
         self.vision = VisionService(client, config.get("visual_model"), models)
-        self.downloads = Downloads(self.http, root / config["downloads"], config["max_download_bytes"])
-        self.reports = root / config["reports"]
-        self.profiles = root / config["profiles"]
+        self.downloads = Downloads(self.http, paths.storage(config["downloads"]), config["max_download_bytes"])
+        self.reports = paths.storage(config["reports"])
+        self.profiles = paths.storage(config["profiles"])
         self.research = ResearchService(self)
         self.sources = SourceRegistry()
         self.files = {}
@@ -349,9 +351,9 @@ class WebService:
         url = url or self.resolve(reference)
         with self.measured("download_s"):
             item = self.downloads.download(url, remaining)
-        self.files[item["id"]] = item
         if not (self.downloads.directory / item["arquivo"]).is_file():
             raise ToolError("O arquivo baixado não foi encontrado no diretório dedicado.")
+        self.files[item["id"]] = item
         self.last_download = item["id"]
         self.persist("download", {**item, "url": public_record(item["url"])})
         return item
@@ -368,9 +370,11 @@ class WebService:
             data, source_url = response.body, response.url
         with self.measured("extracao_s"):
             result = pdf(data, first=first, last=last, term=term)
-        source = self.source(source_url, state="extraido" if any(p["texto"].strip() for p in result["paginas"]) else "acessado",
+        has_text = any(page["texto"].strip() for page in result["paginas"])
+        source = self.source(source_url, state="extraido" if has_text else "acessado",
                              title=result["metadados"].get("title"), mime="application/pdf")
-        return {"fonte": source, **result}
+        return {"fonte": source, "estado": "texto_extraido" if has_text else "sem_texto",
+                **({"arquivo_id": reference} if reference in self.files else {}), **result}
 
     def browse(self, action, reference=None, tab=None, element=None, term=None, offset=0, kind=None, role=None):
         if self.enabled or action not in {"current", "tabs"}:

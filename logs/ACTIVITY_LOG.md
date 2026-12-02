@@ -116,3 +116,57 @@
 - Resultado — verificados o Ollama nativo com `qwen3.5:9b`, `qwen3:14b` e `qwen3:8b` descoberto, e Chat Completions pelo `/v1` desse mesmo servidor. A troca entre modelos preservou contexto sintético. A integração de 9B validou visão com captura real. Chromium, pesquisa, HTTP, PDFs, permissões e launcher passaram nos fluxos exercitados. Os dois perfis abriram example.org no navegador controlado. No 14B, saúde, listagem de carregados, benchmark textual e solicitação de descarga também responderam.
 - Validação — 82 testes executados na suíte padrão, com 22 integrações omitidas pelo padrão. A suíte ampliada executou 103 dos 104 testes coletados. Pip check passou.
 - Pendências — repetir a bateria opcional de pesquisa aprofundada, validar outros servidores de inferência e abordar portabilidade e hardware no MVP 0.4.2. Ferramentas estruturadas alternativas, streaming e embeddings ficam reservados.
+
+## 2026-11-30 · MVP 0.4.2
+
+- Objetivo — portar as capacidades Linux do Harness para sessões, distribuições e hardwares diferentes.
+- Ações — auditada a linha de base, criado e verificado o ponto local de recuperação, integrada a detecção de ambiente e a resolução de aplicativos ao registro, centralizadas preferências e documentadas permissões, diagnóstico e compatibilidade.
+- Resultado — Manjaro x86_64 com KDE/Wayland, Intel e NVIDIA confirmado localmente. Solicitações gráficas com dados de teste aceitas. Chromium headless, Chrome visível, Ollama 9B e 14B, pesquisa pública, leitura HTTP, PDF e visão validados em integrações. `pip check` verificou as dependências. A matriz separa fixtures e execução real. A suíte padrão passou com 113 casos, 22 deles opcionais pulados. A rodada de integrações web passou com 11 casos.
+- Pendências — Firefox gerenciado, outras distribuições, ARM64 e GPUs AMD e Intel requerem validação em ambiente real.
+
+## 2026-11-30 — MVP 0.4.3
+
+- Objetivo. Distribuir o Harness como pacote Linux com configuração guiada e módulos opcionais.
+- Ações. Auditados os caminhos, dependências e launcher. Criado ponto de recuperação em `/tmp/assistente-043-recovery.GvUFJM`, verificado por SHA-256. Implementados os modos desenvolvimento e XDG, console, templates, setup, diagnóstico, snapshots e migração.
+- Resultado. Wheel e sdist em `dist/`, com hashes verificados. Suíte de 121 testes concluída, com 22 integrações opcionais ignoradas nessa rodada. Passaram separadamente Ollama local com ferramenta de sistema, Chromium gerenciado com fixtures e integrações públicas de pesquisa, HTTP e PDF. Confirmados setup, chat, banco, backup, restauração e desinstalação em instalação isolada fora do checkout. Atualização de versão simulada e migração de esquema preservaram personalizações.
+- Pendências. Validação em outras distribuições, ARM64, desktop X11, Firefox gerenciado e pipx. O launcher existente foi preservado. Migração dos dados pessoais e substituição do launcher dependem de escolha do operador.
+
+## 2026-12-01 — MVP 0.5.0 de Skills e interfaces
+
+- Objetivo. Organizar as ferramentas existentes em Skills e expor um contrato de turno para CLI e futuras interfaces de voz e GUI.
+- Auditoria. A árvore inicial continha alterações locais do MVP 0.4.3. A suíte de referência coletou 121 casos e pulou 22 integrações opcionais. O ponto de recuperação privado em `/tmp/assistente-043.3Crrep` guarda a revisão, o estado, o patch dos arquivos rastreados e os arquivos locais rastreados ou não ignorados. Os hashes foram conferidos.
+- Ações. Seis Skills agrupam as 23 ferramentas no registro existente. O runtime foi separado da apresentação, com eventos, confirmação por turno e cancelamento cooperativo. O setup e os comandos de Skills reutilizam a publicação segura da configuração. O roadmap passou a priorizar a experiência de voz e desktop.
+- Resultado. A suíte padrão coletou 133 casos, com 111 aprovados e 22 pulados pelo padrão. O conjunto web ampliado passou nos 11 casos. Ollama nativo passou nos três testes opcionais para cada modelo 9B e 14B. Uma sessão instalada usou Sistema e Internet, retornou referência verificada e recuperou o contexto. O endpoint OpenAI-compatible local retornou resposta completa. A abertura gráfica foi simulada na suíte dos modelos.
+- Distribuição. Wheel 0.5.0 em `dist/`, com 149.461 bytes e SHA-256 `038f3cd8f7904149a8e9e7d99711805ee9518104c2e7e2989bb1c307a9069c6b`. As instalações mínima e com extras foram conferidas fora do checkout em Manjaro Linux x86_64 com Python 3.14.10. A instalação mínima executou uma consulta real de RAM com o 9B. `pip check` e `git diff --check` passaram.
+- Medições. Em 101 amostras por versão, composição do runtime de 0,6184 para 0,6453 ms, projeção de um schema de 0,0008 para 0,0028 ms e consulta de catálogo de 0,0392 ms no 0.5. A consulta de RAM com provedor simulado passou de 2,4256 para 0,7844 ms. A primeira projeção comparada manteve 3.564 bytes. Em 31 processos por versão, `--version` levou 62,72 e 64,36 ms de mediana.
+- Pendências. Streaming do provedor, integração de áudio e GUI ficam para as etapas seguintes. Linux em outras distribuições, ARM64, versões anteriores do Python declarado, abertura gráfica real e Firefox gerenciado ficam fora desta rodada.
+
+## 2026-12-01 — MVP 0.5.1 de confiabilidade operacional
+
+- O objetivo foi corrigir o diagnóstico de hardware, a projeção de resultados, o contexto e o encadeamento de operações no Harness.
+- A suíte de referência coletou 133 testes. Foi guardada uma cópia privada e verificada da árvore inicial em `data/recovery/mvp051-KVDskF`.
+- Foram revisados os contratos de diagnóstico, pesquisa, download e leitura, a projeção no contexto e a inspeção por eventos. Os perfis e o prompt pessoal do operador foram preservados.
+- A suíte padrão coletou 141 testes, com 119 aprovados e 22 pulados. O wheel 0.5.1 passou pela instalação mínima isolada, pelo diagnóstico real de RAM e GPU e pelo `pip check`. O `git diff --check` passou.
+- Nas nove tentativas críticas por modelo e versão, o 9B passou de 3/9 para 7/9 e o 14B de 3/9 para 9/9. Continuaram pendentes a fidelidade do texto em pesquisas de site e PDF, a recuperação histórica sob o teto local e uma falha de DDGS na suíte opcional.
+- O relatório registra os resultados, as limitações e os procedimentos de reprodução. [Relatório 0.5.1](../docs/MVP_0.5.1.md)
+
+## 2026-12-01 — MVP 0.6.0, voz local
+
+- Objetivo. Integrar ativação manual, captura e transcrição local ao mesmo Harness textual.
+- Ações. Verifiquei o checkout e criei ponto de recuperação privado em `/tmp/assistente-060-recovery.7vxPfC`. Implementei captura PortAudio, VAD, Faster Whisper, revisão textual, integração de eventos, configuração e diagnóstico. Baixei Base e Small após autorização e comparei os mesmos quatro WAVs humanos públicos do FLEURS.
+- Resultado. A regressão rodou 152 testes, com 22 integrações opcionais puladas. As três integrações Ollama passaram separadamente com 9B e 14B. O wheel 0.6.0 foi instalado em ambientes XDG isolados nas variantes mínima e voz. O comando instalado transcreveu WAV local. `pip check` e `git diff --check` passaram.
+- Pendências. Teste de microfone pelo operador, ajuste do VAD em ambiente real e ampliar a amostra da medição de impacto sobre o LLM. As pendências de contexto e interpretação do MVP 0.5.1 permanecem no roadmap.
+
+## 2026-12-01 — MVP 0.6.1, qualidade e gestão STT
+
+- Objetivo. Melhorar o reconhecimento local e permitir seleção, comparação e diagnóstico de modelos sem alterar o fluxo do Harness.
+- Ações. Verifiquei o Git e gerei recuperação privada com patch, arquivo de fontes e hashes. Reaproveitei Base e Small e baixei Medium, Large-v3 Turbo e Large-v3 com revisões e integridade verificadas. Implementei seleção em sessão e configuração, idiomas, vocabulário, filtro Silero, revisão obrigatória de suspeitas e corpus local sob comando explícito.
+- Resultado. Comparei os cinco modelos em quatro WAVs humanos públicos, testei ruído sem fala, variações do Turbo, um clipe humano em inglês e quatro, seis e oito threads nos candidatos. A regressão coletou 159 testes, com 137 aprovados e 22 pulados. Três integrações passaram com cada Qwen local. O wheel 0.6.1 passou por instalação mínima e com voz fora do checkout. `pip check` e `git diff --check` passaram.
+- Pendências. A validação física e a precisão em comandos técnicos do operador ainda precisam ser medidas. Small permanece como padrão. [Relatório 0.6.1](../docs/MVP_0.6.1.md)
+
+## 2026-12-01 — MVP 0.7.0, núcleo da interface gráfica
+
+- Objetivo. Entregar a primeira interface Qt Widgets ligada ao mesmo Harness da CLI e disponibilizar GUI e STT na instalação padrão.
+- Ações. Auditei o checkout e verifiquei os hashes do ponto de recuperação em `/tmp/assistente-070-recovery.KLIfJw`. Extraí as operações de conversa, integrei o worker, autorizações, sessões, voz e preferências gráficas. Atualizei instalação, diagnósticos e roadmap.
+- Resultado. A suíte coletou 166 testes, 144 aprovados e 22 integrações opcionais puladas. Validei o wheel padrão em um venv isolado com XDG fora do checkout. A GUI rodou em Qt offscreen e Wayland. O 9B consultou CPU e o 14B recuperou contexto após a troca de modelo. Ambos registraram recusa de comando no diálogo. O 14B devolveu uma resposta vazia em outra tentativa. O Turbo transcreveu um WAV público em cerca de 2,50 s e 2,47 s sem entrada física. Em outro turno, a GUI enviou a transcrição revisada ao 9B, que recuperou “campainha” na pergunta seguinte.
+- Pendências. Aceitação visual e microfone físico da GUI pelo operador, precisão de fala técnica e validações complementares de VAD. Mantidas as pendências de contexto e confiabilidade do MVP 0.5.1. [Guia da interface](../docs/GUI.md)

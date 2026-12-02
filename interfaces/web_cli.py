@@ -1,5 +1,6 @@
 from core.exceptions import AssistenteError
 from core.permissions import require_allowed
+from core.interaction import CURRENT_INTERACTION, Decision, InteractionRequest, TurnInteraction
 from . import admin
 from .cli import confirm
 from .session_cli import SessionCLI, display
@@ -11,6 +12,7 @@ WEB_HELP = ("/web [status|on|off|stats]  /browser [start|show|hide|tabs|close|pr
 
 class WebCLI(SessionCLI):
     def use(self, replacement):
+        self.close_voice()
         self.web.browser.close()
         self.__dict__.update(replacement.__dict__)
 
@@ -24,15 +26,32 @@ class WebCLI(SessionCLI):
             replacement.overrides = self.overrides.copy()
         self.use(replacement)
 
+    def close_voice(self):
+        if voice := getattr(self, "voice", None):
+            voice.close()
+
+    def voice_command(self, args):
+        from .voice_cli import VoiceCLI
+
+        if getattr(self, "voice", None) is None:
+            self.voice = VoiceCLI(self.configuration.paths)
+        try:
+            self.voice.command(args, self)
+        except ValueError as exc:
+            raise AssistenteError(str(exc)) from exc
+
     def run(self):
         try:
             super().run()
         finally:
+            self.close_voice()
             self.web.browser.close()
 
     def command(self, line):
         command, _, args = line.partition(" ")
         args = args.strip()
+        if command == "/voice" and hasattr(self, "configuration"):
+            return self.voice_command(args)
         web = self.web
         try:
             if hasattr(self, "configuration") and admin.command(self, command, args):
@@ -51,8 +70,10 @@ class WebCLI(SessionCLI):
             if command == "/help":
                 print(WEB_HELP)
                 print(admin.HELP)
+                print("/voice on|off|listen|status|devices|models|model NOME")
             return
-        if command == "/browser" and (not self.agent.selection or "navegador" not in self.agent.selection.extra):
+        if command == "/browser" and (not self.agent.selection or "navegador" not in self.agent.selection.extra
+                                      or not self.agent.registry.configured(self.agent.registry.get("navegador"))):
             raise AssistenteError("Navegador indisponível neste perfil.")
         web.sync()
         if command == "/web":
@@ -97,7 +118,7 @@ class WebCLI(SessionCLI):
         if args in {"", "state", "current"}:
             self.browser_tool("navegador", {"action": "current"})
         elif args == "close":
-            require_allowed(self.agent.permissions.check("navegador", {"action": "stop"}))
+            require_allowed(self.agent.permissions.check("navegador", {"action": "stop"}, confirm=self.confirmer))
             browser.close()
             self.web.draft = None
         elif args == "tabs":
@@ -128,7 +149,7 @@ class WebCLI(SessionCLI):
         elif not self.web.enabled:
             raise AssistenteError("Habilite a internet com /web on.")
         elif args in {"show", "hide", "start"}:
-            require_allowed(self.agent.permissions.check("navegador", {"action": args}))
+            require_allowed(self.agent.permissions.check("navegador", {"action": args}, confirm=self.confirmer))
             self.web.begin(args, self.model())
             try:
                 display(self.web.browse(args))
@@ -151,6 +172,12 @@ class WebCLI(SessionCLI):
 
     def browser_tool(self, name, arguments, command=""):
         self.web.begin(command, self.model())
+        session_id = self.manager.active if self.manager else None
+        request = InteractionRequest(command, session_id, self.agent.identity, "cli")
+        turn = TurnInteraction(request, session_id, None,
+                               lambda prompt: Decision.APPROVE if self.confirmer(prompt.tool_id, prompt.arguments)
+                               else Decision.REFUSE)
+        token = CURRENT_INTERACTION.set(turn)
         try:
             result = self.agent.registry.execute(name, arguments, self.agent.selection.extra, self.agent.permissions)
             action = arguments["action"]
@@ -163,4 +190,5 @@ class WebCLI(SessionCLI):
             else:
                 display(result)
         finally:
+            CURRENT_INTERACTION.reset(token)
             self.web.finish({})

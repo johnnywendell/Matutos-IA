@@ -1,4 +1,6 @@
 from time import monotonic
+from core.version import version
+from core.paths import CODE
 
 from core.models import ROLES
 from core.exceptions import AssistenteError, ProviderError
@@ -8,7 +10,10 @@ HELP = (
     "/providers  /provider info|health|loaded ID\n"
     "/models [refresh]  /model info [MODELO]  /model roles  /model role RESPONSABILIDADE [MODELO]\n"
     "/model benchmark MODELO  /model unload [MODELO]\n"
-    "/agents  /agent ID  /agent info  /config [path|validate|reload]"
+    "/agents  /agent ID  /agent info  /config [path|validate|reload]\n"
+    "/doctor [details]  /system [info|hardware|desktop|capabilities|refresh|packages|audio]\n"
+    "/apps [defaults|refresh]  /system package NOME\n"
+    "/skills [refresh]  /skill info|enable|disable ID"
 )
 
 
@@ -16,7 +21,29 @@ def command(cli, verb, argument):
     config = cli.configuration
     providers, models = config.providers, config.models
     action, _, value = argument.partition(" ")
-    if verb == "/providers":
+    if verb in {"/doctor", "/system", "/apps"}:
+        return environment_command(cli, verb, argument)
+    if verb in {"/skills", "/skill"}:
+        from core.skills import SKILLS
+        from .setup import yes
+
+        registry = cli.agent.registry
+        if verb == "/skills" and argument in {"", "refresh"}:
+            if action == "refresh":
+                cli.environment.refresh()
+            display(registry.skills())
+        elif verb == "/skill" and action in {"info", "enable", "disable"} and value in SKILLS:
+            if action != "info":
+                enabled = action == "enable"
+                if config.skill_enabled(value) != enabled:
+                    if not yes(f"Gravar alteração persistente para a Skill {value}?"):
+                        return True
+                    backup = config.set_skill(value, enabled)
+                    display({"backup": str(backup)})
+            display({value: registry.skills(details=True)[value]})
+        else:
+            raise AssistenteError("Use /skills, /skills refresh ou /skill info|enable|disable ID.")
+    elif verb == "/providers":
         display(list(providers.instances))
     elif verb == "/provider":
         client = providers.get(value)
@@ -37,7 +64,7 @@ def command(cli, verb, argument):
             errors = models.refresh()
             if errors:
                 display({"falhas_de_descoberta": errors})
-        display({"ativo": cli.alias, "aliases": models.aliases, "catálogo": {
+        display({"ativo": getattr(cli, "alias", None), "aliases": models.aliases, "catálogo": {
             key: ("descoberto" if key in models.installed.get(models[key].provider, ()) else
                   "ausente" if models[key].provider in models.installed else "não consultado") for key in models}})
     elif verb == "/model":
@@ -90,10 +117,17 @@ def command(cli, verb, argument):
             display({"agente": cli.agent_id})
     elif verb == "/config":
         if action in {"", "path"}:
-            display(str(config.root / "config"))
+            display(str(config.paths.config))
         elif action == "validate":
-            cli.load_config()
-            print("Configuração válida.")
+            candidate = cli.load_config()
+            from environment.detection import Environment
+            from interfaces.gui.preferences import Preferences
+            from voice.settings import VoiceSettings
+
+            VoiceSettings.load(candidate.paths)
+            Preferences.load(candidate.paths.config)
+            problems = application_errors(Environment(candidate.system))
+            display({"configuracao": "válida" if not problems else "preferências indisponíveis", "preferencias": problems})
         elif action == "reload":
             cli.reload_config()
             print("Configuração recarregada.")
@@ -102,3 +136,109 @@ def command(cli, verb, argument):
     else:
         return False
     return True
+
+
+def application_errors(environment):
+    if not environment.options["applications"]:
+        return {}
+    return {key: details["origem"] for key, details in environment.apps.defaults().items()
+            if details["origem"] == "preferência explícita indisponível"}
+
+
+def environment_command(cli, verb, action):
+    env = cli.environment
+    env.expire()
+    if verb == "/apps":
+        if action not in {"", "defaults", "refresh"}:
+            raise AssistenteError("Use /apps, /apps defaults ou /apps refresh.")
+        if not env.options["applications"]:
+            display({"estado": "desabilitado"})
+        else:
+            if action == "refresh":
+                env.apps.refresh()
+            display(env.apps.defaults() if action == "defaults" else
+                    {key: record["nome"] for key, record in env.apps.catalog().items() if record["visivel"]})
+        return True
+
+    def capabilities(hardware=None, audio=None):
+        tools = cli.agent.registry.capabilities(cli.agent.allowed, cli.agent.permissions)
+        hardware = env.hardware(component="gpu") if hardware is None else hardware
+        audio = env.audio() if audio is None else audio
+        gpu = hardware.get("gpu")
+        system = tools["obter_informacoes_sistema"]
+        system["capacidades"] = {
+            "metricas_gpu": {"implementada": True, "configurada": env.options["hardware"],
+                             "disponivel": any(item["metricas"] for item in gpu) if gpu is not None else None},
+            **{f"audio_{key}": {"implementada": True, "configurada": env.options["audio"],
+                                "disponivel": bool(audio[key]) if audio.get(key) is not None else None}
+               for key in ("entrada", "saida")},
+        }
+        return tools
+
+    if verb == "/doctor":
+        if action not in {"", "details"}:
+            raise AssistenteError("Use /doctor ou /doctor details.")
+        detailed = action == "details"
+        hardware = env.hardware()
+        if not detailed and "cpu" in hardware:
+            hardware["cpu"].pop("recursos")
+        browser = cli.web.browser
+        browser_status = {}
+        for mode in ("headless", "visivel"):
+            found, reason = cli.browser_state(mode == "headless")
+            browser_status[mode] = {"estado": "ok" if found else "desconhecido" if found is None else "indisponível", "motivo": reason}
+        dependencies = env.dependencies()
+        from environment.gui import report as gui_report
+        from .voice_cli import status as voice_status
+
+        audio = env.audio()
+        report = {"harness": version(), "instalacao": installation_report(cli.configuration.paths, cli.configuration), "sistema": env.info(), "hardware": hardware, "desktop": env.desktop(),
+                  "aplicativos": env.apps.defaults() if env.options["applications"] else {"estado": "desabilitado"},
+                  "gerenciadores": env.packages(details=detailed), "audio": audio, "voz": voice_status(cli.configuration.paths),
+                  "desktop_qt": gui_report(),
+                  "navegador_controlado": {"motor": browser.engine, "canal": browser.channel, "headless_configurado": browser.headless,
+                                           "aceite_rede_nativa": browser.enabled, "modos": browser_status},
+                  "provedores_configurados": sorted(cli.configuration.providers.instances),
+                  "hardware_do_provedor": "desconhecido",
+                  "modulos": env.modules(), "grupos_configurados": cli.configuration.groups, "dependencias_opcionais_ausentes": [key for key, value in dependencies.items() if not value],
+                  "preferencias_indisponiveis": application_errors(env)}
+        try:
+            cli.load_config()
+        except (AssistenteError, OSError, ValueError, KeyError, TypeError):
+            report["configuracao_em_disco"] = "erro de validação; consulte /config validate"
+        report["skills"] = cli.agent.registry.skills(details=detailed)
+        if detailed:
+            report["ferramentas"] = capabilities(hardware, audio)
+        display(report)
+        return True
+    if action.startswith("package "):
+        display(env.package(action.removeprefix("package ").strip()))
+        return True
+    if action == "refresh":
+        env.refresh()
+        display({"estado": "cache invalidado; próxima consulta atualiza a detecção"})
+        return True
+    sections = {"": env.info, "info": lambda: env.info(local=True), "hardware": lambda: env.hardware(details=True),
+                "desktop": env.desktop, "packages": lambda: env.packages(details=True), "audio": env.audio,
+                "capabilities": capabilities}
+    if action not in sections:
+        raise AssistenteError("Consulte /help para as opções de /system.")
+    display(sections[action]())
+    return True
+
+
+def installation_report(paths, config=None):
+    import os
+    from core.installation import CONFIG_FILES, defaults
+
+    directories = {name: getattr(paths, name) for name in ("config", "data", "state", "cache", "logs")}
+    try:
+        resources = defaults()
+        missing = [name for name in (*CONFIG_FILES, "prompts/personal.md") if not resources.joinpath(name).is_file()]
+    except ModuleNotFoundError:
+        missing = list(CONFIG_FILES)
+    return {"modo": paths.mode, "codigo": str(CODE), "diretorios": {name: str(value) for name, value in directories.items()},
+            "banco": str(paths.database(config.settings if config else {})), "python": __import__("platform").python_version(),
+            "dependencias_python_obrigatorias": [], "recursos_ausentes": missing,
+            "diretorios_sem_acesso": [key for key, path in directories.items() if path.exists() and not os.access(path, os.R_OK | os.W_OK | os.X_OK)],
+            "esquema": config.schema if config else None, "migracao_de_configuracao": config.schema == 0 if config else None}

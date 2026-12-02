@@ -2,7 +2,7 @@ import json
 import logging
 from dataclasses import replace
 
-from .context import cost, size
+from .context import cost, project_turn, size
 from .exceptions import ProviderError
 from .privacy import scrub
 
@@ -25,12 +25,13 @@ class Summarizer:
         summary = service.summaries.latest(session, after)
         covered = summary["last_turn"] if summary else after
         context.summary = summary["content"] if summary else ""
-        recent = service.messages.history(session, after=covered, max_turns=64)
-        context.turns = [messages for _, messages in recent]
-        context.summary_status = "disponível" if summary else "ausente"
+        history = service.messages.history(session, after=after, max_turns=64)
+        recent = [(turn_id, messages) for turn_id, messages in history if turn_id > covered]
+        self._retain(context, history, covered)
+        context.summary_status = "disponível" if summary else "ainda_sem_resumo"
         threshold = min(self.threshold, max(256, context.budget(model.context_size, model.max_output_tokens) // 2))
         previous = self.last_attempt.get(session, 0)
-        if len(recent) < 3 or sum(cost(turn) for _, turn in recent) < threshold:
+        if len(recent) < 3 or sum(cost(project_turn(turn)) for _, turn in recent) < threshold:
             return
         if previous and sum(turn_id > previous for turn_id, _ in recent) < 3:
             return
@@ -42,7 +43,7 @@ class Summarizer:
         for turn_id, messages in candidates:
             if turn_id >= last_recent:
                 break
-            trial = [*payload["turnos"], messages]
+            trial = [*payload["turnos"], project_turn(messages)]
             if size({**payload, "turnos": trial}) > budget:
                 if selected:
                     break
@@ -74,4 +75,15 @@ class Summarizer:
         service.summaries.save(session, summary["first_turn"] if summary else selected[0], selected[-1], content, model.name)
         context.summary = scrub(content)
         context.summary_status = "atualizado"
-        context.turns = [messages for turn_id, messages in recent if turn_id > selected[-1]]
+        self._retain(context, history, selected[-1])
+
+    @staticmethod
+    def _retain(context, history, covered):
+        context.turns = []
+        for turn_id, messages in history:
+            if turn_id > covered:
+                context.turns.append(messages)
+            elif any(message["role"] == "tool" for message in messages):
+                # Mantém o par original de chamada e resultado dentro do orçamento normal.
+                context.turns.append([message for message in messages
+                                      if message["role"] != "assistant" or message.get("tool_calls")])

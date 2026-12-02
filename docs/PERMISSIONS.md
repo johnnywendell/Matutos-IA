@@ -36,3 +36,8 @@ O diagnóstico de rede e a inspeção usam `browser.inspect_page`. Quando um bot
 `interagir_pagina` concentra a autorização de cliques. Links documentais da própria origem que atendem à regra de leitura pública usam `browser.click_navigation`. Outros cliques passam pela revisão de controle e destino. A abertura de uma referência explícita ou de uma fonte continua disponível pela ferramenta de navegação.
 
 Com transporte nativo, as permissões controlam as operações das ferramentas. A página e o navegador gerenciam as conexões internas. O envio por controle JavaScript exige confirmação e o resultado permanece pendente até a consulta e os resultados serem verificados. [Política de rede](SECURITY.md)
+
+
+`desktop.open_application`, `desktop.open_folder`, `desktop.open_website` e `desktop.open_file` são operações distintas. A abertura de pasta por `abrir_aplicativo` com a finalidade `file_manager` combina as duas políticas. `desktop.open_file` exige no mínimo confirmação, inclusive sob um grupo configurado como `allow`. Preferências e detecção de aplicativos não concedem autorização.
+
+A habilitação de uma Skill só altera a elegibilidade das ferramentas. As decisões continuam em `Permissions`. Interfaces locais usam o [contrato de confirmação](INTERFACES.md) ao chamar o núcleo.

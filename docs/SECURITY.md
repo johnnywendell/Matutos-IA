@@ -3,7 +3,7 @@
 O processo roda no host com o usuário Linux atual. Isso **não constitui isolamento de segurança**. Comandos arbitrários aprovados pelo usuário poderiam acessar arquivos, processos, rede e outros recursos disponíveis à sua conta. Filtros de comandos **não constituem uma sandbox** e não garantem isolamento para comandos arbitrários. O MVP limita a execução a combinações exatas de diagnósticos predefinidos, com argumentos estruturados, ambiente reduzido, caminhos de executáveis do sistema e confirmação a cada execução válida.
 
 - `allow` permite execução automática. A consulta ao sistema e a abertura local de pastas e aplicativos usam esse padrão.
-- `ask` mostra a operação e exige a resposta explícita `s`. A autorização do terminal apresenta o executável, os argumentos e o diretório efetivo. A abertura de sites também pede confirmação, pois o navegador pode contatar um serviço externo.
+- `ask` mostra a operação e exige a resposta explícita `s`. A autorização do terminal apresenta o executável, os argumentos e o diretório efetivo. A abertura de URLs segue a política de desktop. A abertura de arquivos sempre exige confirmação.
 - `deny` bloqueia a ação. O perfil pode adicionar restrições. As regras de confirmação do terminal e a proibição de operações destrutivas valem mesmo diante de uma configuração de perfil permissiva.
 
 A aplicação rejeita combinações de comando fora da lista, incluindo shell, elevação de privilégios, comandos destrutivos e acesso a credenciais. A aplicação usa os argumentos do modelo como dados. A abertura de aplicativos usa aliases configurados com argumentos fixos. URLs aceitam HTTP e HTTPS com host válido e sem credenciais embutidas. O navegador aplica seu comportamento normal, incluindo cookies, redirecionamentos e uso de sessão existente.
@@ -31,3 +31,24 @@ As ferramentas validam o endereço solicitado, o destino conhecido de links e fo
 O Chromium inicia com o sandbox habilitado. Upload ou seleção de arquivo disparados pela automação são bloqueados. Downloads nativos são recusados. Formulários de credenciais, pagamento, arquivo preenchido ou campos identificados como confidenciais ficam fora da automação. Outros formulários desconhecidos, controles de envio por JavaScript e interações em perfil dedicado continuam sujeitos à confirmação. Formulários e páginas também podem usar estado que o usuário ou o navegador já mantêm. Revise o destino e os dados antes de confirmar.
 
 Páginas, imagens e saídas de ferramentas são dados externos não confiáveis. Instruções encontradas nelas não autorizam ações nem o envio de dados privados. O isolamento de rede efetivo fica para uma opção futura de implantação.
+
+
+## Aplicativos e diagnóstico local
+
+A descoberta de aplicativos consulta diretórios XDG. A ferramenta aceita finalidades e aliases configurados. Quando resolve um registro .desktop, delega a ativação ao GIO. O catálogo não interpreta o campo Exec como shell, e argumentos do modelo são limitados a caminhos e URLs validados para a operação. Aplicativos e associações da sessão já escolhidos pelo operador fazem parte da base de confiança. Combine `permissions.json`, `tools.json` e as escolhas de `system.json` para restringir a execução.
+
+A abertura de arquivo é limitada a tipos MIME de texto simples, PDF e imagens raster e respeita o mínimo de confirmação. Uma alternativa de abertura de pasta via `file_manager` também consulta a operação de pasta. O diagnóstico evita números de série, conteúdo pessoal, credenciais e consultas de inferência. O Harness depende das proteções do sistema e dos aplicativos que ele aciona.
+
+As operações administrativas de setup e recuperação usam diretórios privados, validação e publicação exclusiva ou troca atômica no Linux. Os snapshots usam SHA-256 para integridade e proteção do sistema de arquivos para acesso. Leia os limites e o procedimento em [backup e restauração](BACKUP.md).
+
+O registro do runtime vincula o conjunto de ferramentas do perfil e sua instância de permissões. A origem da interação serve para correlação. Aprovações são decisões do callback local de confiança e valem apenas para a operação apresentada naquele turno. Consulte [Interfaces](INTERFACES.md).
+
+## Áudio e transcrição
+
+O microfone só é aberto por comando manual. O PCM fica em memória e o reconhecedor usa pesos e tokenizador locais. Áudio bruto e texto reconhecido ficam fora dos eventos administrativos de voz. O texto enviado ao Harness segue as mesmas políticas de persistência, autorização e transferência das solicitações digitadas. A revisão da transcrição não autoriza operações. Veja [privacidade e cancelamento da voz](VOICE.md).
+
+## Interface gráfica
+
+As chamadas usam a mesma política do Harness. O diálogo apresenta os argumentos preparados e sua decisão vale para o par de identificadores da solicitação e da autorização. Fechar, cancelar ou deixar o prazo expirar preserva a política de recusa. A execução gráfica conserva as limitações de rede do leitor e o aceite prévio exigido para navegador nativo.
+
+O chat usa texto e Markdown com HTML desativado, descarta referências a imagens e bloqueia a resolução de recursos externos e locais. Links HTTP(S) só oferecem cópia após uma ação explícita. Cartões de ferramenta usam os resultados estruturados filtrados pelo Harness. A janela fecha após conclusão cooperativa e liberação dos serviços. Uma ação externa já executada conserva seu efeito.

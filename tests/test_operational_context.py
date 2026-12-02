@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from browser_fixture import serve
 
@@ -12,11 +12,12 @@ from core.agent import Agent
 from core.context import Context
 from core.exceptions import ToolError
 from core.inference import ChatResponse, Model
+from core.interaction import Decision, InteractionRequest
 from core.permissions import Permissions
 from core.results import render
 from core.tool_registry import ToolRegistry
 from internet.service import WebService
-from main import ROOT, read_config
+from core.runtime import ROOT, read_config
 from tools.web import WebSelection, tools_for
 
 MODEL = Model("qwen3.5:9b", .2, 8192, 4096, 0, False)
@@ -37,7 +38,7 @@ class OperationalFixture(unittest.TestCase):
         for tool in tools_for(self.web, self.selection):
             self.registry.register(tool)
         self.agent = Agent(self.client, self.registry, self.permissions, Context("Responda em português.", 8192),
-                           self.selection.extra, 10, lambda *_: None)
+                           self.selection.extra, 10)
         self.agent.selection = self.selection
         self.addCleanup(self.web.browser.close)
 
@@ -96,6 +97,87 @@ class OperationalTest(OperationalFixture):
         self.selection.begin("Qual a quantidade de RAM disponível no meu computador?", MODEL)
         self.assertIn("obter_informacoes_sistema", self.selection.enabled_tools())
         self.assertNotIn("navegador", self.selection.enabled_tools())
+
+    def test_active_tab_does_not_route_public_search(self):
+        self.web.browser.status = Mock(return_value={"aba": "1"})
+        self.selection.begin("Pesquise informações públicas sobre Godot Engine.", MODEL)
+        self.assertFalse(self.selection.browser_task)
+        self.assertIn("pesquisar_aprofundado", self.selection.enabled_tools())
+
+    def test_named_site_leaves_query_to_tool_call(self):
+        self.selection.begin("Pesquise por Godot Engine no YouTube e me informe três títulos encontrados.", MODEL)
+        self.assertTrue(self.selection.browser_task)
+        self.assertTrue(self.selection.model_search)
+        self.assertEqual(self.selection.next_step()[1], {"action": "navigate", "reference": "https://www.youtube.com/"})
+        self.assertIn("pesquisar_no_site", self.selection.enabled_tools())
+        self.assertEqual(self.web.operational.evidence["destino_solicitado"], "https://www.youtube.com/")
+
+    def test_invalid_browser_argument_can_be_repaired_without_repeating_effects(self):
+        self.web.browser.browse = Mock(return_value={"etapa": "pagina_carregada", "url": "https://example.org/"})
+
+        def call(args):
+            return ChatResponse({"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "navegador", "arguments": args}}]}, {})
+
+        self.client.chat.side_effect = [call({"action": "navigate", "url": "https://example.org/"}),
+                                        call({"action": "navigate", "reference": "https://example.org/"}),
+                                        ChatResponse({"role": "assistant", "content": "Página carregada."}, {})]
+        result = self.agent.interact(InteractionRequest("No navegador controlado, use https://example.org/"), MODEL)
+        self.assertEqual(result.state, "completed")
+        self.assertFalse(result.results[0]["result"]["ok"])
+        self.web.browser.browse.assert_called_once()
+
+    def test_pdf_download_then_read_with_original_reference(self):
+        url = "https://example.org/catalog.pdf"
+        file_id = "a1b2c3d4e5f6"
+
+        def call(name, **args):
+            return ChatResponse({"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": name, "arguments": args}}]}, {})
+
+        with TemporaryDirectory() as folder:
+            self.web.downloads.directory = Path(folder)
+            data = b"%PDF-1.0 fixture"
+            from hashlib import sha256
+            item = {"id": file_id, "arquivo": file_id + "-catalog.pdf", "sha256": sha256(data).hexdigest(),
+                    "bytes": len(data), "tipo": "application/pdf", "url": url}
+            (Path(folder) / item["arquivo"]).write_bytes(data)
+            self.web.downloads.download = Mock(return_value=item)
+            request = InteractionRequest(f"Baixe {url} e informe o conteúdo do PDF.")
+            self.client.chat.side_effect = [call("ler_pdf", reference=file_id),
+                                            ChatResponse({"role": "assistant", "content": "Catálogo de teste."}, {})]
+            with patch("internet.service.pdf", return_value={"metadados": {}, "paginas": [{"texto": "Catálogo de teste."}]}) as extract:
+                response = self.agent.interact(request, MODEL, confirm=lambda _: Decision.APPROVE)
+            self.assertEqual(response.state, "completed")
+            self.assertEqual([entry["tool_id"] for entry in response.results], ["baixar_arquivo", "ler_pdf"])
+            self.assertEqual(extract.call_args.args[0], data)
+            previous = self.client.chat.call_args_list[0].args[1]
+            self.assertIn(file_id, next(item["content"] for item in previous if item["role"] == "tool"))
+
+            self.client.chat.reset_mock(side_effect=True)
+            denied = self.agent.interact(InteractionRequest(request.text), MODEL, confirm=lambda _: Decision.REFUSE)
+            self.assertEqual(denied.state, "failed")
+            self.assertEqual(len(denied.results), 1)
+            self.web.downloads.download.assert_called_once()
+            self.client.chat.assert_not_called()
+
+            cancelled_request = InteractionRequest(request.text)
+            def cancel_after_download(event):
+                if event.kind == "tool_finished":
+                    cancelled_request.cancellation.set()
+            cancelled = self.agent.interact(cancelled_request, MODEL, confirm=lambda _: Decision.APPROVE,
+                                           events=cancel_after_download)
+            self.assertEqual(cancelled.state, "cancelled")
+            self.assertEqual([entry["tool_id"] for entry in cancelled.results], ["baixar_arquivo"])
+            self.client.chat.assert_not_called()
+
+            (Path(folder) / item["arquivo"]).write_bytes(b"%PDF-1.0 other!!")
+            self.client.chat.side_effect = [call("ler_pdf", reference=file_id),
+                                            ChatResponse({"role": "assistant", "content": "O PDF não foi lido."}, {})]
+            corrupted = self.agent.interact(InteractionRequest(request.text), MODEL, confirm=lambda _: Decision.APPROVE)
+            self.assertEqual(corrupted.state, "failed")
+            self.assertTrue(corrupted.results[-1]["result"]["ok"] is False)
+            self.assertEqual(len(corrupted.results), 2)
 
     def test_compaction_keeps_element_identity_and_recovers_page(self):
         payload = {"texto": "x" * 1000, "elementos": [{"id": "control-7", "tag": "input", "label": "Pesquisa",

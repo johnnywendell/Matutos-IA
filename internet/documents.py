@@ -113,14 +113,15 @@ def pdf(data, *, first=1, last=None, term=None):
     try:
         import pymupdf
     except ImportError as exc:
-        raise ToolError("Instale o extra web para ler PDFs.") from exc
+        raise ToolError("Instale o extra pdf para ler PDFs.") from exc
     try:
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             if doc.needs_pass:
                 raise ToolError("PDF protegido por senha.")
-            last = last if last is not None else first
+            requested_last = last
+            last = min(last, len(doc)) if last is not None else first
             if not 1 <= first <= last <= len(doc) or last - first >= 5:
-                raise ToolError("Escolha um intervalo válido de até cinco páginas.")
+                raise ToolError(f"O PDF tem {len(doc)} página(s). Informe um intervalo existente de até cinco páginas.")
             rows, budget = [], 1800
             for page in range(first, last + 1):
                 text = doc[page - 1].get_text()
@@ -131,7 +132,8 @@ def pdf(data, *, first=1, last=None, term=None):
                 rows.append({"pagina": page, "texto": excerpt, "sem_texto": not bool(text.strip())})
                 budget -= len(excerpt)
             meta = {key: doc.metadata[key][:160] for key in ("title", "author", "creationDate") if doc.metadata.get(key)}
-            return {"paginas_total": len(doc), "paginas": rows, "metadados": meta}
+            return {"paginas_total": len(doc), "paginas": rows, "metadados": meta,
+                    **({"ultima_pagina_solicitada": requested_last} if requested_last is not None and requested_last > last else {})}
     except (ValueError, RuntimeError) as exc:
         raise ToolError("Falha ao interpretar o PDF.") from exc
 

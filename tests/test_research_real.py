@@ -9,7 +9,8 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
-from main import build_cli, read_config
+from core.runtime import read_config
+from main import build_cli
 
 PROMPTS = {
     "A": "Pesquise na internet o que é o framework FastAPI, quais são suas principais funcionalidades e apresente as fontes consultadas.",
@@ -39,7 +40,7 @@ class ResearchReal(unittest.TestCase):
                     data["database_path"] = str(Path(folder) / "data" / "assistant.db")
                 return data
 
-            with patch("main.read_config", side_effect=config), patch("main.configure"), patch("main.notify"), patch("main.confirm", return_value=False) as confirm:
+            with patch("core.runtime.read_config", side_effect=config), patch("core.runtime.configure"), patch("main.notify"), patch("main.confirm", return_value=False) as confirm:
                 cli = build_cli(Namespace(temporary=False, read_memories=False, model=alias, resume=None))
                 print("MODELO", cli.model(), flush=True)
                 try:

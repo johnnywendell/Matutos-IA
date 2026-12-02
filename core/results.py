@@ -2,11 +2,19 @@ import json
 
 from .context import size
 
-IDENTITY = {"id", "url", "titulo", "estado", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida"}
+IDENTITY = {"id", "url", "titulo", "estado", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida", "ferramenta", "message_id", "role", "content", "arquivo_id"}
 ELEMENT = {"id", "href", "tag", "tipo", "role", "label", "placeholder", "name", "html_id", "form_action", "form_method", "disabled", "editavel"}
-EXACT = {"id", "href", "url", "form_action", "campo"}
+EXACT = {"id", "href", "url", "form_action", "campo", "sha256"}
 DETAIL = {"texto", "trecho", "descricao", "analise", "stdout", "stderr"}
-KEYS = {"fonte", "fontes", "fontes_extraidas", "resultados", "linhas", "elementos", "paginas"}
+KEYS = {"fonte", "fontes", "fontes_extraidas", "resultados", "linhas", "elementos", "paginas", "mensagens"}
+
+
+def decode(content):
+    try:
+        result = json.loads(content)
+    except (TypeError, ValueError):
+        return None
+    return result if isinstance(result, dict) else None
 
 
 def render(value, budget):
@@ -17,6 +25,24 @@ def render(value, budget):
     full = encode(value)
     if size(full) <= budget:
         return full
+
+    if value.get("categoria") in {"ram", "gpu"} and value["categoria"] in value:
+        category = value["categoria"]
+        if category == "gpu":
+            metrics = [{key: device.get(key) for key in ("modelo", "endereco", "metricas", "vram", "origem_vram", "coletado_em")}
+                       for device in value["gpu"]]
+        else:
+            metrics = {key: val for key, val in value["ram"].items() if not key.startswith(("swap_", "limite_", "uso_cgroup"))}
+        fitted = encode({"categoria": category, category: metrics, "_compactado": True})
+        if size(fitted) <= budget:
+            return fitted
+        omitted = {"categoria": category, "_compactado": True, "dados_omitidos": True}
+        if category == "gpu":
+            for count in range(len(metrics) - 1, 0, -1):
+                candidate = {**omitted, "gpu": metrics[:count], "gpus_omitidas": len(metrics) - count}
+                if size(encode(candidate)) <= budget:
+                    return encode(candidate)
+        return encode(omitted) if size(encode(omitted)) <= budget else "{}"
 
     def project(item, width, depth=0):
         if isinstance(item, str):
@@ -57,6 +83,9 @@ def render(value, budget):
         compact["elementos_omitidos"] = True
     if "analise" in value and budget >= 80:
         compact["analise"] = str(value["analise"])[:max(5, (budget - 65) // 4)] + "…"
+    for key in ("id", "estado", "janela_verificada"):
+        if key in value:
+            compact[key] = value[key]
     if "erro" in value:
         compact["erro"] = str(value["erro"])[:70]
     for ref in refs[:8]:

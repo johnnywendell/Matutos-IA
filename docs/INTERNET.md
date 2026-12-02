@@ -4,7 +4,7 @@ Instale o extra Python no ambiente virtual existente.
 
 ```sh
 cd ~/assistente-ia
-venv/bin/python -m pip install '.[web]'
+venv/bin/python -m pip install '.[full]'
 ```
 
 A CLI funciona com o módulo web desligado. Use `/web status`, `/web on`, `/web off`, `/web stats`, `/sources`, `/downloads` e `/research`. `/tools` lista as ferramentas do perfil. As definições enviadas ao modelo são escolhidas por turno, e `capacidades_web` expõe um grupo por vez sem alterar permissões.
@@ -50,3 +50,8 @@ Pedidos de pesquisa numa página usam o controle real do Playwright. Aliases em 
 A abertura no navegador aceita aliases, domínios explícitos sem esquema, URLs HTTP(S) e IDs de fonte. HTTPS é acrescentado aos domínios. A ferramenta valida DNS, endereço e porta dos destinos explicitamente solicitados.
 
 A navegação usa conexões nativas do navegador. O leitor HTTP e os downloads continuam usando o cliente com fixação de IP e validação de redirecionamentos. [Política e aceite](BROWSER.md)
+
+
+Uma aba ativa fornece contexto para continuar uma interação com o site. A pesquisa pública genérica segue as ferramentas de pesquisa pública. Na busca explícita por site, use em `term` apenas a consulta que será transmitida e leia os resultados efetivamente disponíveis antes de descrevê-los.
+
+Use apenas `reference` ou `element` em `baixar_arquivo`. Um PDF baixado pode ser lido pelo seu `id` na mesma sessão. A leitura abre o arquivo dedicado e verifica tamanho e SHA-256 antes de extrair texto. O padrão lê a primeira página. Um limite final acima do total é limitado à última página e fica indicado em `ultima_pagina_solicitada`. O intervalo efetivo continua limitado a cinco páginas. O comprovante do download e o resultado da extração correspondem a etapas distintas.

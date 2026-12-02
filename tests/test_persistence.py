@@ -23,7 +23,7 @@ from main import build_cli
 from memory.manager import MemoryManager
 from storage.database import Database
 from storage.memory_repository import MemoryRepository
-from tools.memory import memory_tools
+from tools.memory import history_tool, memory_tools
 
 MODEL = Model("qwen3.5:9b", 0.2, 8192, 4096, 0, False)
 ALT = Model("qwen3:14b", 0.2, 8192, 4096, 0, False)
@@ -52,15 +52,27 @@ class PersistenceTest(unittest.TestCase):
         self.run_tool = Mock(return_value={"ok": True, "returncode": 0, "valor": "feito"})
         self.registry = ToolRegistry()
         self.registry.register(Tool("demo", "Teste", object_schema({}), self.run_tool, "teste", Risk.APP, Policy.ALLOW))
-        self.agent = Agent(self.client, self.registry, Permissions({}, Mock()), Context("Português", 8192, 2), {"demo"}, 2, Mock())
+        self.agent = Agent(self.client, self.registry, Permissions({}, Mock()), Context("Português", 8192, 2), {"demo"}, 2)
         self.agent.sessions = self.service
         self.agent.summarizer = Summarizer(5000)
         self.agent.memory_lookup = self.memory.retrieve
-        self.agent.confirm_retry = Mock(return_value=False)
 
     def rows(self, table):
         with self.database.connect() as db:
             return [dict(row) for row in db.execute(f"SELECT * FROM {table} ORDER BY rowid")]
+
+    def test_historical_tool_results_remain_exact_after_model_switch(self):
+        self.run_tool.return_value = {"categoria": "ram", "ram": {"usado_visivel": 5_796_188_160, "usada_gib": 5.4}}
+        self.client.chat.side_effect = [ChatResponse(call(), {}), answer("Medição registrada."), answer("Código ALFA-7284.")]
+        self.agent.respond("Código ALFA-7284. Consulte RAM.", MODEL)
+        self.agent.respond("Qual era o código?", ALT)
+        messages = self.client.chat.call_args.args[1]
+        self.assertTrue(any("5796188160" in item["content"] for item in messages if item["role"] == "tool"))
+        self.run_tool.assert_called_once()
+        result = history_tool(self.service).run("usado_visivel", "sessao_atual")
+        self.assertEqual(result["mensagens"][0]["content"]["ram"]["usado_visivel"], 5_796_188_160)
+        self.service.clear()
+        self.assertEqual(history_tool(self.service).run("usado_visivel", "sessao_atual"), {"mensagens": []})
 
     def test_migrations_private_database_and_backup(self):
         Database(self.path)
@@ -211,8 +223,12 @@ class PersistenceTest(unittest.TestCase):
         self.agent.respond("Qual foi a situação?", MODEL)
         self.run_tool.assert_called_once()
         self.assertEqual(self.rows("tool_executions")[1]["state"], "denied")
-        self.agent.confirm_retry.return_value = True
-        self.agent.respond("Tente novamente", MODEL)
+        from core.interaction import Decision, InteractionRequest
+
+        response = self.agent.interact(InteractionRequest("Tente novamente"), MODEL,
+                                       confirm=lambda prompt: Decision.APPROVE if prompt.operation == "system.retry_unknown"
+                                       else Decision.REFUSE)
+        self.assertEqual(response.state, "completed")
         self.assertEqual(self.run_tool.call_count, 2)
 
     def test_hard_stop_recovers_running_and_pending_without_execution(self):
@@ -253,6 +269,20 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(self.rows("session_summaries")[0]["version"], 1)
         self.assertEqual([item["kind"] for item in self.service.metrics.requests(self.session)], ["chat", "summary"])
 
+    def test_summary_keeps_structured_evidence_with_original_call_pair(self):
+        self.run_tool.return_value = {"categoria": "ram", "ram": {"usado_visivel": 5796188160}}
+        self.client.chat.side_effect = [ChatResponse(call(), {}), answer("RAM estimada incorretamente.")]
+        self.agent.respond("Colete RAM", MODEL)
+        self.seed_history()
+        self.agent.summarizer = Summarizer(300)
+        self.client.chat.side_effect = [answer("A RAM era 10 GB."), answer()]
+        self.agent.respond("Recupere os bytes informados.", ALT)
+        sent = self.client.chat.call_args.args[1]
+        captured = next(item for item in sent if item["role"] == "tool")
+        self.assertEqual(json.loads(captured["content"])["ram"]["usado_visivel"], 5796188160)
+        self.assertTrue(any(item.get("tool_calls") for item in sent))
+        self.run_tool.assert_called_once()
+
     def test_summary_failure_falls_back_and_oversize_stops_before_ollama(self):
         self.seed_history()
         self.agent.summarizer = Summarizer(300)
@@ -267,14 +297,14 @@ class PersistenceTest(unittest.TestCase):
 
     def test_temporary_no_db_or_logs_and_read_only_opt_in(self):
         settings = {"database_path": str(self.path)}
-        from main import read_config
+        from core.runtime import read_config
 
         def config(path):
             return {**read_config(path), **(settings if path == "config/settings.json" else {})}
 
-        with patch("main.read_config", side_effect=config), patch("main.configure") as logs:
+        with patch("core.runtime.read_config", side_effect=config), patch("core.runtime.configure") as logs:
             defaults = Namespace(temporary=True, read_memories=False, resume=None, model=None)
-            with patch("main.Database") as open_db:
+            with patch("core.runtime.Database") as open_db:
                 cli = build_cli(defaults)
                 self.assertIsNone(cli.memory)
                 open_db.assert_not_called()

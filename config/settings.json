@@ -4,13 +4,6 @@
   "max_tool_iterations": 10,
   "max_context_bytes": 32768,
   "diagnostic": false,
-  "applications": {
-    "dolphin": "dolphin",
-    "konsole": "konsole",
-    "kate": "kate",
-    "calculadora": "kcalc",
-    "navegador": "xdg-open"
-  },
   "database_path": "data/assistant.db",
   "summary_threshold_bytes": 5000,
   "context_bytes_per_token": 2

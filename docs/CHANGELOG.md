@@ -1,4 +1,54 @@
 # Changelog
+
+## 0.7.0
+
+- Interface Qt Widgets com chat, seleção de modelo e agente, sessões, revisão de voz e decisões de ferramenta pelo Harness.
+- Runtime gráfico em worker único, cancelamento cooperativo e encerramento com liberação dos serviços.
+- Instalação padrão com GUI e voz, diagnóstico nativo e pesos STT gerenciados à parte. Mantida a compatibilidade com os extras `voice` e `full`.
+- Preferências gráficas locais e cobertura Qt offscreen. A aceitação física e visual do operador permanece pendente.
+
+## 0.6.1
+
+- Catálogo de cinco modelos Faster Whisper com seleção persistente e substituição temporária na conversa.
+- Idioma fixo, automático e por segmento, vocabulário configurável, beam size e filtro posterior Silero opcional.
+- Diagnóstico acústico e revisão obrigatória de transcrições suspeitas.
+- Gravação de corpus sob comando explícito e benchmark local de qualidade e recursos.
+
+## 0.6.0
+
+- Interface de voz com captura manual, detecção por energia, revisão e transcrição local opcional.
+- Diagnóstico PortAudio, teste por WAV, configuração XDG e extra `voice`.
+- Interações faladas passam pelo contrato e pelas permissões existentes do Harness.
+
+## 0.5.1
+
+- Diagnóstico exige categoria explícita e fornece RAM e VRAM em bytes e GiB, com amostra datada e atividade da GPU separada da ocupação de memória.
+- Busca pública mantém seu escopo com uma aba aberta. Downloads diretos verificados disponibilizam o ID para a leitura posterior no mesmo turno.
+- O contexto limita resultados individuais antes de descartar turnos. Histórico da sessão pode recuperar resultados estruturados. A troca de modelo preserva o contexto e deixa o ciclo de vida do modelo a cargo do provedor.
+- Eventos detalham argumentos, autorização e projeções. Aberturas de desktop informam a etapa confirmada pelo lançador.
+
+## 0.5.0
+
+- Seis Skills agrupam as ferramentas existentes, com catálogo, filtros por agente, diagnóstico e gerenciamento no setup e na CLI.
+- O turno estruturado oferece resultados, eventos, confirmações e cancelamento cooperativo fora da apresentação do terminal.
+- A gravação de estados das Skills usa a validação e os backups da configuração existente. Campos opcionais mantêm configurações anteriores legíveis.
+- A CLI e o núcleo compartilham o registro, as políticas e a persistência. O roteiro passa a priorizar voz e experiência desktop.
+
+
+## 0.4.3 — Instalação e configuração guiada
+
+- Wheel e comando assistente com configuração, dados, estado e cache XDG.
+- Setup textual com validação, reconfiguração e seleção de provedor, perfil, módulos e permissões.
+- Núcleo sem dependências externas obrigatórias e extras independentes de internet, navegador e PDF.
+- Backup verificável, restauração em destinos novos e cópia de uma instalação de desenvolvimento.
+- Diagnóstico administrativo com versão, modo, diretórios, recursos e esquema de configuração.
+
+## 0.4.2
+
+- Detecção Linux sob demanda de sistema, hardware, desktop, aplicativos, pacotes e áudio.
+- Preferências de aplicativos em `system.json`, resolução XDG e ferramentas semânticas com autorização central.
+- Diagnóstico `/doctor`, catálogo `/apps` e comandos `/system`, com degradação de desktop e navegador na exposição de ferramentas.
+- Launcher com interpretador configurável e matriz de portabilidade no guia Linux.
 ## 0.4.1
 
 - Contrato de inferência com adaptadores para Ollama nativo e OpenAI Chat Completions, endpoints por instância e autorização explícita para inferência remota.

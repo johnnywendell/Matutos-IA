@@ -9,7 +9,8 @@ from io import StringIO
 
 from core.configuration import Configuration
 from core.exceptions import AssistenteError, ProviderError
-from main import ROOT, build_cli, read_config
+from core.runtime import ROOT, read_config
+from main import build_cli
 from providers.openai_compatible import OpenAICompatibleProvider
 
 
@@ -44,14 +45,14 @@ class ProviderTest(unittest.TestCase):
         return read
 
     def test_chat_round_trip_persists_ids_and_central_policy(self):
-        with tempfile.TemporaryDirectory() as folder, patch("main.configure"), patch("main.notify"):
+        with tempfile.TemporaryDirectory() as folder, patch("core.runtime.configure"), patch("main.notify"):
             config = Configuration(ROOT, self.config(folder))
             cli = build_cli(Namespace(temporary=False, read_memories=False, model=None, resume=None),
                             configuration=config, agent_id="fixture")
             compatible = config.providers.get("compatible_local")
             with patch.object(compatible, "_request", side_effect=[
                     {"id": "fixture/chat"},
-                    reply(None, call("a", "obter_informacoes_sistema", "{}"),
+                    reply(None, call("a", "obter_informacoes_sistema", '{"section":"ram"}'),
                           call("b", "executar_comando", '{"command":"uname","cwd":"~"}'),
                           call("c", "abrir_site", '{"url":"https://example.org/"}'),
                           call("d", "obter_informacoes_sistema", '{"extra":true}')),
@@ -60,8 +61,11 @@ class ProviderTest(unittest.TestCase):
                 sent = request.call_args.args[1]
                 results = [message for message in sent["messages"] if message["role"] == "tool"]
                 self.assertEqual([message["tool_call_id"] for message in results], ["a", "b", "c", "d"])
+                parameters = sent["tools"][0]["function"]["parameters"]
+                self.assertEqual(parameters["required"], ["section"])
+                self.assertIn("gpu", parameters["properties"]["section"]["enum"])
                 values = [json.loads(message["content"]) for message in results]
-                self.assertIn("ram_bytes", values[0])
+                self.assertGreater(values[0]["ram"]["total_visivel"], 0)
                 for result in values[1:]:
                     self.assertIs(result["ok"], False)
                 history = cli.manager.messages.history(cli.manager.active)[0][1]
@@ -102,7 +106,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(cli.model().identity, "ollama_local/qwen3.5:9b")
 
     def test_switching_agent_uses_its_profile_and_isolates_history(self):
-        with tempfile.TemporaryDirectory() as folder, patch("main.configure"), redirect_stdout(StringIO()):
+        with tempfile.TemporaryDirectory() as folder, patch("core.runtime.configure"), redirect_stdout(StringIO()):
             config = Configuration(ROOT, self.config(folder))
             cli = build_cli(Namespace(temporary=False, read_memories=False, model=None, resume=None), configuration=config)
             original = cli.manager.active

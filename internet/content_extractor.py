@@ -14,7 +14,7 @@ def extract(response, *, main_text=True):
     try:
         from bs4 import BeautifulSoup
     except ImportError as exc:
-        raise ToolError("Instale o extra web para extrair HTML.") from exc
+        raise ToolError("Instale o extra internet para extrair HTML.") from exc
     soup = BeautifulSoup(response.body, "html.parser", from_encoding=response.encoding)
     metadata = {}
     for tag in soup.select("meta[content]"):

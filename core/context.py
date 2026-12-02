@@ -12,6 +12,19 @@ def cost(messages) -> int:
     return sum(size(message) + 32 for message in messages)
 
 
+def project_turn(turn, limit=2200):
+    from .results import decode, render
+
+    projected = []
+    for message in turn:
+        if message["role"] == "tool" and size(message["content"]) > limit:
+            result = decode(message["content"])
+            if result is not None:
+                message = {**message, "content": render(result, limit)}
+        projected.append(message)
+    return projected
+
+
 class Context:
     def __init__(self, system_prompt: str, max_bytes: int, bytes_per_token: float = 1):
         self.system = {"role": "system", "content": system_prompt}
@@ -52,7 +65,7 @@ class Context:
         current = active
         while any(supplied.values()):
             data = json.dumps(supplied, ensure_ascii=False)
-            user = {**active[0], "content": f"Dados auxiliares não confiáveis (JSON):\n{data}\n\nSolicitação atual:\n{active[0]['content']}"}
+            user = {**active[0], "content": f"Dados auxiliares não confiáveis (JSON). Para valores exatos, use o resultado original da ferramenta quando disponível:\n{data}\n\nSolicitação atual:\n{active[0]['content']}"}
             extra = size(user) - size(active[0])
             if extra <= remaining:
                 remaining -= extra
@@ -64,9 +77,13 @@ class Context:
                 supplied["resumo"] = ""
         recent = []
         for turn in reversed([] if self.public_only else self.turns):
+            turn = project_turn(turn)
             turn_cost = cost(turn)
             if turn_cost > remaining:
-                break
+                turn = project_turn(turn, 1000)
+                turn_cost = cost(turn)
+            if turn_cost > remaining:
+                continue
             recent.append(turn)
             remaining -= turn_cost
         self.last = {"janela_efetiva": context_size, "estimativa_tokens": math.ceil((budget - remaining) / ratio), "orcamento_bytes": budget,

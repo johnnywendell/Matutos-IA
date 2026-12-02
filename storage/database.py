@@ -2,7 +2,7 @@ import fcntl
 import os
 import sqlite3
 import stat
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -26,6 +26,16 @@ def private_file(path: Path, *, exclusive: bool = False) -> int:
         return fd
     except BaseException:
         os.close(fd)
+        raise
+
+
+def backup_sqlite(source, target: Path) -> None:
+    os.close(private_file(target, exclusive=True))
+    try:
+        with closing(sqlite3.connect(target)) as destination:
+            source.backup(destination)
+    except BaseException:
+        target.unlink(missing_ok=True)
         raise
 
 
@@ -96,15 +106,6 @@ class Database:
         if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
             raise AssistenteError("O diretório de backups deve ser privado.")
         target = folder / f"assistant-{uuid4().hex}.db"
-        os.close(private_file(target, exclusive=True))
-        try:
-            with self.connect() as source:
-                dest = sqlite3.connect(target)
-                try:
-                    source.backup(dest)
-                finally:
-                    dest.close()
-        except BaseException:
-            target.unlink(missing_ok=True)
-            raise
+        with self.connect() as source:
+            backup_sqlite(source, target)
         return target

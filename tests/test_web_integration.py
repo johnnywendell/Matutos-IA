@@ -14,7 +14,7 @@ from internet.http_client import HTTPClient
 from internet.search import DDGSProvider, GitHubProvider, SearchManager, SearchQuery, WikimediaProvider
 from internet.security import NetworkPolicy
 from internet.service import WebService
-from main import ROOT, read_config
+from core.runtime import ROOT, read_config
 from tools.web import WebSelection, tools_for
 
 MODEL = Model("qwen3.5:9b", .2, 8192, 4096, 0, False)
@@ -44,7 +44,10 @@ class PublicIntegrationTest(unittest.TestCase):
     def test_public_pdf(self):
         url = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
         reply = HTTPClient(NetworkPolicy()).get(url)
-        self.assertIn("Dummy PDF", pdf(reply.body)["paginas"][0]["texto"])
+        result = pdf(reply.body, first=1, last=100)
+        self.assertIn("Dummy PDF", result["paginas"][0]["texto"])
+        self.assertEqual(result["paginas_total"], 1)
+        self.assertEqual(result["ultima_pagina_solicitada"], 100)
 
 
 @unittest.skipUnless(os.environ.get("BROWSER_INTEGRATION") == "1", "integração Chromium opcional")

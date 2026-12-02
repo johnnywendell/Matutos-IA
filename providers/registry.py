@@ -30,7 +30,7 @@ class Providers:
             if flags["enabled"]:
                 self.instances[name] = client
                 self.discovery[name] = flags["auto_discover"]
-        if self.default not in self.instances:
+        if (self.default is not None or self.instances) and self.default not in self.instances:
             raise ValueError("Provedor padrão ausente ou desabilitado.")
 
     @property

@@ -13,14 +13,43 @@ O Harness oferece capacidades de computadores Linux a diferentes modelos, proved
 | MVP 0.3.4 | Transporte restritivo encapsulado, referências por documento e recuperação operacional |
 | MVP 0.3.5 | Simplificação arquitetural e consolidação do Harness |
 | MVP 0.3.6 | Chrome e Playwright com transporte nativo, aceite local e permissões de ação |
+| MVP 0.4 | Memória persistente |
 | MVP 0.4.1 | Independência de modelos, provedores e perfis de agentes |
-| MVP 0.4.2 | Portabilidade Linux e hardware |
+| MVP 0.4.2 | Portabilidade Linux, hardware e detecção de ambiente |
 | MVP 0.4.3 | Instalação, configuração e módulos opcionais |
-| MVP 0.5 | Integração com e-mails |
-| MVP 0.6 | Reconhecimento de voz com Faster Whisper |
-| MVP 0.7 | Síntese de voz com Piper |
-| MVP 0.8 | Ativação por palavra-chave |
-| MVP 0.9 | MCP e orquestração multiagente |
-| MVP 1.0 | Interface gráfica e distribuição estável |
 
-Streaming, seleção automática de modelos, OCR, navegação autenticada e execução em segundo plano e delegação poderão ser planejados após a validação do motor inicial. As pastas preexistentes reservadas a funcionalidades futuras permanecem fora do código ativo.
+
+## Experiência do assistente
+
+| Fase | Escopo |
+| --- | --- |
+| MVP 0.5 | Arquitetura de Skills e preparação das interfaces |
+| MVP 0.6 | Infraestrutura de áudio e reconhecimento de voz |
+| MVP 0.6.1 | Qualidade STT, gestão de modelos e benchmark local. Teste físico preliminar satisfatório |
+| MVP 0.7.0 | Interface gráfica — núcleo |
+| MVP 0.7.1 | Interface gráfica — gerenciamento e aprimoramento |
+| MVP 0.8.0 | Síntese de voz local e perfis conversacionais |
+| MVP 0.8.1 | Streaming de respostas e reprodução progressiva |
+| MVP 0.9.0 | Conversação contínua, wake word e interrupção por voz |
+| MVP 0.9.1 | Integração com o desktop e execução em segundo plano |
+| MVP 0.9.2 | Integração MCP |
+| MVP 1.0.0 | Estabilização, segurança, desempenho e distribuição |
+
+## Backlog independente de Skills
+
+- E-mail e calendário.
+- Automação residencial e de processos.
+- Programação.
+- Controle visual do desktop.
+- Documentos e planilhas avançados.
+- Integrações externas.
+
+## Pendências mantidas do MVP 0.5.1
+
+- Perda de contexto após pesquisas extensas e adequação do teto local de 8.192 bytes.
+- Recuperação inconsistente de medições históricas e reutilização indevida delas em perguntas sobre o estado atual.
+- Confusão entre GB e GiB no 9B e fidelidade variável dos modelos aos resultados estruturados.
+
+## Validação complementar
+
+O operador relatou resultado físico preliminar satisfatório com Whisper Large-v3 Turbo, com transcrição em cerca de 2,36 s em quatro threads e 3,78 s em oito. Reconheceu melhor React Native, Beatles, Pink Floyd, Apple, NVIDIA e Google. A aceitação da GUI e do microfone pela nova interface, a calibração do VAD para pausas e ruído, o corpus técnico misto e a medição ponta a ponta seguem pendentes.

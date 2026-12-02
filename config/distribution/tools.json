@@ -1,0 +1,9 @@
+{
+  "skills": {
+    "browser": false,
+    "desktop": false,
+    "documents": false,
+    "internet": false
+  },
+  "disabled_tools": ["executar_comando"]
+}

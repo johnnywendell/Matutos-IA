@@ -1,12 +1,36 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "assistente-ia"
-version = "0.4.1"
+dynamic = ["version"]
 description = "Harness de inteligência artificial para Linux"
+readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["PySide6-Essentials>=6.8,<7", "sounddevice>=0.5,<1", "faster-whisper>=1.2,<2", "numpy>=1.26,<3"]
+
+[project.scripts]
+assistente = "interfaces.entrypoint:installed"
 
 [project.optional-dependencies]
-web = ["playwright>=1.51,<2", "ddgs>=9.16,<10", "beautifulsoup4>=4.13,<5", "trafilatura>=2,<3", "pymupdf>=1.26,<3"]
+internet = ["ddgs>=9.16,<10", "beautifulsoup4>=4.13,<5", "trafilatura>=2,<3"]
+browser = ["playwright>=1.51,<2"]
+pdf = ["pymupdf>=1.26,<3"]
+voice = []
+full = ["assistente-ia[internet,browser,pdf]"]
 
 [tool.setuptools]
-packages = ["core", "interfaces", "tools", "memory", "storage", "internet", "browser", "providers"]
+include-package-data = false
+py-modules = ["main"]
+packages = ["core", "interfaces", "interfaces.gui", "tools", "memory", "storage", "internet", "browser", "providers", "environment", "voice", "assistente_defaults"]
+package-dir = {assistente_defaults = "config/distribution"}
+
+[tool.setuptools.dynamic]
+version = {attr = "core.version.VERSION"}
+
+[tool.setuptools.package-data]
+assistente_defaults = ["*.json", "prompts/*.md"]
+
+[tool.setuptools.data-files]
+"share/doc/assistente-ia" = ["docs/*.md"]

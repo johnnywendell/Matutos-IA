@@ -33,7 +33,7 @@ class Models(Mapping):
         self.discovered, self.installed = {}, {}
         self.aliases = config.get("aliases", {})
         self.roles = dict(config["roles"])
-        if self.roles.keys() - ROLES or not self.roles.get("default") or self.roles.get("embedding") is not None:
+        if self.roles.keys() - ROLES or "default" not in self.roles or self.roles.get("embedding") is not None:
             raise ValueError("Defina roles.default e mantenha embedding reservado em models.json.")
         for key in self.roles.values():
             if key is not None and key not in self.configured:

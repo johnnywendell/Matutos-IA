@@ -1,0 +1,15 @@
+{
+    "enabled": false,
+    "device": "default",
+    "start_timeout_s": 5,
+    "max_duration_s": 30,
+    "end_silence_ms": 900,
+    "pre_roll_ms": 240,
+    "threshold_dbfs": -40,
+    "model": "large-v3-turbo",
+    "language": "pt",
+    "execution": "cpu",
+    "compute_type": "int8",
+    "threads": 6,
+    "review_transcription": true
+}

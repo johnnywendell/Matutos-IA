@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from .config_io import unique
 from .exceptions import AssistenteError, ToolError
+from .interaction import CURRENT_INTERACTION
 
 
 class Policy(StrEnum):
@@ -26,7 +27,7 @@ class Risk(StrEnum):
 
 TOOLS = {
     "obter_informacoes_sistema": "system.read_information", "abrir_aplicativo": "desktop.open_application",
-    "abrir_pasta": "desktop.open_folder", "abrir_site": "desktop.open_website", "executar_comando": "terminal.execute",
+    "abrir_arquivo": "desktop.open_file", "abrir_pasta": "desktop.open_folder", "abrir_site": "desktop.open_website", "executar_comando": "terminal.execute",
     "consultar_memorias": "memory.read", "salvar_memoria": "memory.create", "atualizar_memoria": "memory.update",
     "excluir_memoria": "memory.delete", "pesquisar_historico": "history.search", "capacidades_web": "internet.discover",
     "pesquisar_web": "internet.search_public", "pesquisar_aprofundado": "internet.deep_research",
@@ -44,7 +45,7 @@ ASK = {"desktop.open_website", "history.search", "documents.download_requested",
        "browser.fill_form", "browser.submit_form", "browser.interact", "browser.delete_profile", "history.delete_session",
        "memory.create", "memory.update", "memory.delete", "memory.archive", "terminal.execute", "system.retry_unknown",
        "internet.review_query"}
-LOCKED = ASK - {"desktop.open_website", "history.search", "documents.download_requested"}
+LOCKED = (ASK - {"desktop.open_website", "history.search", "documents.download_requested"}) | {"desktop.open_file"}
 ORDER = {Policy.ALLOW: 0, Policy.ASK: 1, Policy.DENY: 2}
 OPERATIONS = set(TOOLS.values()) | EXTRA
 
@@ -87,7 +88,7 @@ def load_policies(path):
 
 
 class Permissions:
-    def __init__(self, overrides: dict[str, str], confirm: Callable[[str, dict], bool], path=None):
+    def __init__(self, overrides: dict[str, str], confirm: Callable[[str, dict], bool] | None = None, path=None):
         self._overrides = {name: Policy(value) for name, value in overrides.items()}
         self._confirm = confirm
         self.path = path
@@ -96,6 +97,15 @@ class Permissions:
 
     def reload(self):
         self.configured = load_policies(self.path)
+
+    def blocks_schema(self, tool):
+        # Seletores de operação só podem ser avaliados após validar os argumentos.
+        if self._overrides.get(tool.name) == Policy.DENY or tool.policy == Policy.DENY or tool.risk == Risk.DESTRUCTIVE:
+            return True
+        if tool.authorize or any(key in tool.schema.get("properties", {}) for key in ("action", "mode")):
+            return False
+        return self.describe(operation(tool.name, {}), name=tool.name,
+                             default=tool.policy, risk=tool.risk)["efetiva"] == Policy.DENY
 
     def describe(self, op, *, name=None, default=None, risk=None, minimum=Policy.ALLOW):
         baseline = default if default is not None else Policy.ASK if op in ASK else Policy.ALLOW
@@ -127,7 +137,11 @@ class Permissions:
             decision = "proibida"
         elif effective == Policy.ASK:
             self.counts["solicitacoes"] += 1
-            decision = "confirmada" if (confirm or self._confirm)(name, args) is True else "recusada"
+            interaction = CURRENT_INTERACTION.get()
+            callback = confirm or self._confirm
+            approved = (interaction.authorize(name, args, op, risk) if interaction is not None
+                        else callback is not None and callback(name, args) is True)
+            decision = "confirmada" if approved else "recusada"
         else:
             decision = "automática"
         self.counts[decision] += 1
@@ -135,5 +149,6 @@ class Permissions:
 
 
 def require_allowed(decision: str) -> None:
-    if decision in {"proibida", "recusada"}:
-        raise ToolError(f"Execução {decision} pela autorização.")
+    if decision not in {"automática", "confirmada"}:
+        reason = "proibida" if decision == "proibida" else "recusada"
+        raise ToolError(f"Execução {reason} pela autorização.", state=reason)

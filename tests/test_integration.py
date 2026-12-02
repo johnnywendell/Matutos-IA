@@ -23,7 +23,7 @@ class IntegrationTest(unittest.TestCase):
         registry.register(Tool("consultar_codigo", "Consulta o código de conferência.", object_schema({}),
                                sample, "teste", Risk.SYSTEM, Policy.ALLOW))
         agent = Agent(client, registry, Permissions({}, Mock()), Context("Use a ferramenta para consultar o código.", 16384),
-                      {"consultar_codigo"}, 3, Mock())
+                      {"consultar_codigo"}, 3)
         answer = agent.respond("Consulte o código de conferência por meio da ferramenta e responda com o código.", model)
         sample.assert_called_once_with()
         self.assertIn("739241", answer)
@@ -35,21 +35,26 @@ class IntegrationTest(unittest.TestCase):
 
         from main import build_cli
 
-        with patch("main.configure"), patch("main.notify") as notify, patch("tools.desktop.launch", return_value={"ok": True}) as launch:
+        with patch("core.runtime.configure"), patch("core.runtime.Environment.desktop", return_value={"estado": "ok"}), patch("environment.applications.Applications._resolve", return_value=(("/usr/bin/fixture",), "fixture")), patch("tools.desktop.launch", return_value={"ok": True}) as launch:
             cli = build_cli()
             name = os.environ.get("OLLAMA_TEST_MODEL", "qwen3.5:9b")
             config = next(model for model in cli.models.values() if model.name == name)
             model = replace(config, keep_alive=0)
-            answer = cli.agent.respond("Abra o Dolphin na minha pasta pessoal e informe a quantidade total de memória RAM.", model)
+            from core.interaction import InteractionRequest
+
+            response = cli.agent.interact(InteractionRequest(
+                "Abra a pasta pessoal no gerenciador de arquivos e informe a quantidade total de memória RAM."), model)
+            self.assertEqual(response.state, "completed")
+            answer = response.text
             launch.assert_called_once()
-            program, folder = launch.call_args.args
-            self.assertIn(program, {"dolphin", "xdg-open"})
+            program, folder = launch.call_args.kwargs["argv"]
+            self.assertEqual(program, "/usr/bin/fixture")
             self.assertEqual(folder, str(Path.home().resolve()))
-            results = {call.args[0]: call.args[1] for call in notify.call_args_list if call.args[1] is not None}
-            self.assertGreater(results["obter_informacoes_sistema"]["ram_bytes"]["MemTotal"], 0)
+            results = {item["tool_id"]: item["result"] for item in response.results}
+            self.assertGreater(results["obter_informacoes_sistema"]["ram"]["total_visivel"], 0)
             self.assertTrue(results.get("abrir_pasta", results.get("abrir_aplicativo", {}))["ok"])
             exchanged = cli.agent.context.turns[-1]
-            self.assertTrue(any("ram_bytes" in message["content"] for message in exchanged if message["role"] == "tool"))
+            self.assertTrue(any("total_visivel" in message["content"] for message in exchanged if message["role"] == "tool"))
             self.assertTrue(answer.strip())
 
     def test_persistent_profile_recovers_real_tool_context_and_metrics(self):
@@ -58,7 +63,8 @@ class IntegrationTest(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
-        from main import build_cli, read_config
+        from core.runtime import read_config
+        from main import build_cli
 
         name = os.environ.get("OLLAMA_TEST_MODEL", "qwen3.5:9b")
         alias = {"qwen3.5:9b": "9b", "qwen3:14b": "14b"}[name]
@@ -72,7 +78,7 @@ class IntegrationTest(unittest.TestCase):
                 return data
 
             options = Namespace(temporary=False, read_memories=False, model=alias, resume=None)
-            with patch("main.read_config", side_effect=config), patch("main.configure"), patch("main.notify") as notify:
+            with patch("core.runtime.read_config", side_effect=config), patch("core.runtime.configure"), patch("main.notify") as notify:
                 cli = build_cli(options)
                 cli.response("Use obter_informacoes_sistema para consultar a quantidade total de memória RAM desta máquina.")
                 first = cli.manager.active

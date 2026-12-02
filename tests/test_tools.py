@@ -7,6 +7,8 @@ from unittest.mock import Mock, patch
 from core.exceptions import ToolError
 from core.permissions import Permissions
 from core.tool_registry import ToolRegistry
+from environment.detection import Environment
+from environment.applications import system_config
 from tools.desktop import desktop_tools, launch, validate_url
 from tools.terminal import prepare_command, run_command, terminal_tool
 
@@ -23,30 +25,29 @@ class ToolsTest(unittest.TestCase):
     @patch("tools.desktop.launch")
     def test_denies_unknown_app_and_args(self, launch_mock):
         registry = ToolRegistry()
-        registry.register(desktop_tools({"dolphin": "dolphin"})[0])
-        for args in ({"app": "bash"}, {"app": "dolphin", "args": ["-x"]}):
+        registry.register(desktop_tools(Environment(system_config({"applications": {"file_manager": "/bin/true"}})))[0])
+        for args in ({"app": "bash"}, {"app": "file_manager", "args": ["-x"]}):
             with self.assertRaises(ToolError):
                 registry.execute("abrir_aplicativo", args, {"abrir_aplicativo"}, Permissions({}, Mock()))
         launch_mock.assert_not_called()
 
     @patch("tools.desktop.launch", return_value={"ok": True})
-    def test_dolphin_defaults_to_home_and_other_apps_reject_paths(self, launch_mock):
+    def test_file_manager_defaults_to_home_and_other_roles_reject_paths(self, launch_mock):
         registry = ToolRegistry()
-        registry.register(desktop_tools({"dolphin": "dolphin", "kate": "kate"})[0])
+        registry.register(desktop_tools(Environment(system_config({"applications": {"file_manager": "/bin/true", "text_editor": "/bin/true"}})))[0])
         permissions = Permissions({}, Mock())
         allowed = {"abrir_aplicativo"}
-        registry.execute("abrir_aplicativo", {"app": "dolphin"}, allowed, permissions)
-        launch_mock.assert_called_once_with("dolphin", str(Path.home().resolve()))
-        with self.assertRaisesRegex(ToolError, "Apenas o Dolphin"):
-            registry.execute("abrir_aplicativo", {"app": "kate", "path": "~"}, allowed, permissions)
+        registry.execute("abrir_aplicativo", {"app": "file_manager"}, allowed, permissions)
+        launch_mock.assert_called_once_with(argv=("/bin/true", str(Path.home().resolve())), purpose="file_manager")
+        with self.assertRaisesRegex(ToolError, "reservado"):
+            registry.execute("abrir_aplicativo", {"app": "text_editor", "path": "~"}, allowed, permissions)
         launch_mock.assert_called_once()
 
     @patch("tools.desktop.Thread")
     @patch("tools.desktop.subprocess.Popen")
-    @patch("tools.desktop.executable", return_value="/usr/bin/dolphin")
-    def test_launch_returns_while_application_runs(self, _executable, popen, thread):
-        popen.return_value.wait.side_effect = subprocess.TimeoutExpired("dolphin", 0.25)
-        self.assertTrue(launch("dolphin")["ok"])
+    def test_launch_returns_while_application_runs(self, popen, thread):
+        popen.return_value.wait.side_effect = subprocess.TimeoutExpired("fixture", 0.25)
+        self.assertTrue(launch(("/usr/bin/fixture",))["ok"])
         popen.return_value.wait.assert_called_once_with(timeout=0.25)
         thread.return_value.start.assert_called_once()
 

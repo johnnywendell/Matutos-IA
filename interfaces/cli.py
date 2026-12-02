@@ -4,7 +4,9 @@ import shlex
 from core.agent import Agent
 from core.exceptions import AssistenteError, ProviderError
 from core.inference import Model
+from core.interaction import Decision, InteractionRequest
 from core.permissions import OPERATIONS
+from core.version import version
 
 HELP = "/help  /models  /model MODELO  /providers  /agents  /config  /tools  /status  /permissions  /verbose on|off  /clear  /exit"
 
@@ -57,26 +59,18 @@ class CLI:
         self.models = models
         self.alias = default
         self.verbose = False
-        self.base_notify = agent.notify
+        self.presenter = notify
+        self.confirmer = confirm
 
     def change_model(self, alias: str) -> None:
         if hasattr(self.models, "select"):
             self.models.select(alias)
         elif alias not in self.models:
             raise AssistenteError("Modelo desconhecido. Consulte /models.")
-        if alias != self.alias:
-            if self.models[alias].identity != self.models[self.alias].identity:
-                self.release_model()
-            self.alias = alias
-
-    def release_model(self):
-        try:
-            self.agent.client.unload(self.models[self.alias])
-        except ProviderError as exc:
-            print("Falha ao descarregar o modelo anterior.", safe_text(str(exc)))
+        self.alias = alias
 
     def run(self) -> None:
-        print("Harness IA 0.4.1 ·", self.models[self.alias].identity, "· /help")
+        print(f"Harness IA {version()} ·", self.models[self.alias].identity, "· /help")
         while True:
             try:
                 message = input("\nVocê › ").strip()
@@ -95,8 +89,43 @@ class CLI:
             except OSError:
                 print("Erro › Falha de acesso a um recurso local.")
 
-    def response(self, message: str) -> str:
-        return self.agent.respond(message, self.models[self.alias])
+    def model(self):
+        return self.models[self.alias]
+
+    def response(self, message: str, *, request=None, observe=None) -> str:
+        def detail(data, limit=4000):
+            display = safe_text(json.dumps(data, ensure_ascii=False))
+            print(display if len(display) <= limit else
+                  f"{data.get('tool_id', 'projeção')}: detalhe omitido por tamanho ({len(display)} caracteres).")
+
+        def progress(event):
+            if observe:
+                observe(event)
+            name = event.data.get("tool_id")
+            if event.kind == "tool_requested":
+                self.presenter(name, None)
+            if self.verbose and event.kind in {"tool_requested", "tool_started", "tool_finished", "permission_resolved"}:
+                detail({"evento": event.kind, **event.data})
+            elif event.kind == "tool_finished":
+                self.presenter(name, event.data["result"])
+            if self.verbose and event.kind == "inference_started":
+                for item in event.data["projections"]:
+                    detail({"projecao_modelo": item})
+
+        def approve(prompt):
+            return Decision.APPROVE if self.confirmer(prompt.tool_id, prompt.arguments) else Decision.REFUSE
+
+        request = request or InteractionRequest(message, session_id=self.agent.sessions.active if self.agent.sessions else None,
+                                     source="cli", agent_id=self.agent.identity)
+        response = self.agent.interact(request, self.model(), events=progress, confirm=approve)
+        if response.state == "cancelled":
+            if response.cancellation == "external_effect_unknown":
+                print("A operação interrompida pode ter produzido efeitos.")
+            raise KeyboardInterrupt()
+        if response.error:
+            error = ProviderError if response.error["code"].startswith("Provider") else AssistenteError
+            raise error(response.error["message"])
+        return response.text
 
     def command(self, line: str) -> None:
         command, _, argument = line.partition(" ")
@@ -108,7 +137,6 @@ class CLI:
             if argument.strip() not in {"on", "off"}:
                 raise AssistenteError("Use /verbose on ou /verbose off.")
             self.verbose = argument.strip() == "on"
-            self.agent.notify = self.verbose_notify if self.verbose else self.base_notify
         elif command == "/models":
             for alias, model in self.models.items():
                 print(alias, model.name, "(ativo)" if alias == self.alias else "")
@@ -131,13 +159,6 @@ class CLI:
             print("Contexto limpo.")
         else:
             print("Comando desconhecido. Consulte /help.")
-
-    def verbose_notify(self, name, result):
-        if result is None:
-            self.base_notify(name, None)
-        else:
-            from core.privacy import scrub
-            print(safe_text(json.dumps(scrub(result), ensure_ascii=False))[:2400])
 
     def permissions_command(self, query):
         permissions = self.agent.permissions

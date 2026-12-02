@@ -1,25 +1,49 @@
-# Harness IA 0.4.1
+# Assistente IA 0.7.0
 
 Infraestrutura Python para conectar modelos de IA às capacidades de computadores Linux. O Harness gerencia sessões, contexto, memória e políticas. O perfil pessoal acompanha a instalação e os adaptadores aceitam a API nativa do Ollama e APIs OpenAI Chat Completions compatíveis.
 
 ## Requisitos e início
 
-Use Linux, Python 3.11 ou superior e acesso a um endpoint configurado. O perfil padrão usa o Ollama em loopback. Ferramentas gráficas precisam de uma sessão de desktop. O módulo web tem dependências opcionais.
+Use Linux e Python 3.11 ou superior. Para uma instalação por usuário com pipx disponível, execute na raiz do checkout:
+
+```sh
+pipx install .
+assistente setup
+assistente doctor
+assistente skills
+assistente --gui
+assistente
+```
+
+Em uma instalação existente, verifique primeiro `command -v assistente`. Para instalar em um ambiente virtual dedicado ou habilitar extras, consulte o [guia de instalação](docs/INSTALLATION.md).
+
+Para desenvolver com os arquivos do próprio checkout:
 
 ```sh
 cd ~/assistente-ia
+venv/bin/python -m pip install .
+venv/bin/python main.py --gui --model 9b
 venv/bin/python main.py
 venv/bin/python main.py --temporary --model 14b
 ```
 
-Em uma cópia sem ambiente virtual, use `python -m venv .venv` e execute `.venv/bin/python main.py`. A CLI inicia independentemente da disponibilidade do servidor. Use `/providers` e `/provider health ollama_local` para diagnosticar a conexão.
+O setup pode terminar antes da escolha do provedor e do modelo. Use `assistente models refresh` para consultar explicitamente os provedores configurados. O diagnóstico funciona sem consultas de inferência.
+
+## Interface gráfica
+
+Use `assistente --gui` para abrir a janela ou `assistente` para conversar no terminal. A janela inclui histórico, seleção de modelo e agente, revisão de voz e os próprios diálogos de autorização do Harness. Enter envia e Shift+Enter insere uma quebra de linha. Consulte [interface gráfica](docs/GUI.md) para dependências nativas e validação manual.
+
+## Voz local
+
+A instalação padrão inclui as bibliotecas de voz. Coloque os pesos autorizados no diretório de modelos local. Use `voice models` para conferir os pesos, `voice devices` para listar entradas, `--voice` para habilitar a interface e `/voice listen` para iniciar cada gravação. `/voice model NOME` troca o STT da sessão e `voice benchmark` compara modelos com os mesmos WAVs. Veja [instalação de voz, configuração e teste manual](docs/VOICE.md).
 
 ## Configuração e seleção
 
 - Edite `config/providers.json` para configurar endpoints e `config/models.json` para ajustar aliases, responsabilidades, capacidades e geração.
 - Edite `config/agents.json` e `config/prompts/` para definir perfis. Use `/agents`, `/agent ID` ou `--agent ID` para selecionar.
 - Edite `config/tools.json` e `config/permissions.json` para controlar disponibilidade e autorização. [Configuração](docs/CONFIGURATION.md) · [Permissões](docs/PERMISSIONS.md).
-- Edite `config/settings.json` para ajustar limites, aplicativos, diagnóstico e caminho do banco. Use `config/internet.json` para ajustar pesquisa, leitura HTTP e navegador. [Navegador](docs/BROWSER.md).
+- Edite `config/settings.json` para ajustar limites, diagnóstico e caminho do banco. Use `config/internet.json` para ajustar pesquisa, leitura HTTP e navegador. [Navegador](docs/BROWSER.md).
+- Use `config/system.json` para detecção local e preferências de aplicativos. Execute `/doctor` para verificar dependências, hardware e sessão gráfica. [Guia Linux](docs/LINUX.md).
 
 Use `/models refresh` para descobrir modelos e `/model MODELO` para selecionar por identidade ou alias. Os aliases `9b` e `14b` fazem parte da configuração inicial. Use `/model role reasoning` para selecionar pela responsabilidade, `/model info` para conferir capacidades e `/model benchmark MODELO` para um teste textual com dados sintéticos. A troca preserva o histórico da sessão e limpa ajustes temporários. Ctrl+C interrompe o turno. Use `/exit` para sair.
 
@@ -42,32 +66,18 @@ O modo temporário conserva a conversa em RAM e não grava conversas, métricas,
 
 ## Banco e backup
 
-O caminho padrão é `data/assistant.db`. Configure `database_path` em `config/settings.json`. Use um diretório dedicado com modo `700`; o arquivo é restrito ao proprietário. `summary_threshold_bytes` controla quando o Harness tenta resumir. O orçamento depende de `max_context_bytes`, `context_bytes_per_token` e `context_budget` no perfil de cada modelo.
-
-Use `/backup` para criar uma cópia consistente em `backups/` ao lado do banco. Faça um backup antes de atualizar para uma versão que introduza migrações. Para restaurar manualmente, feche todas as instâncias que usam esse banco, mova **o diretório de dados inteiro**, com WAL, SHM e backups, para um nome novo e crie um diretório vazio com modo `700` no caminho original. Copie para lá o backup escolhido como `assistant.db`, com modo `600`. Mantenha o diretório anterior até verificar `/sessions` e `/resume ID`. O backup contém informações privadas, como o original.
-
-## Instalar o launcher no PATH
-
-O launcher no projeto funciona de qualquer diretório. Para habilitar o atalho `assistente` em `~/.local/bin`, preserve primeiro o launcher anterior. A instalação abaixo é manual.
-
-```sh
-mkdir -p "$HOME/.local/bin"
-if [ -e "$HOME/.local/bin/assistente" ] || [ -L "$HOME/.local/bin/assistente" ]; then
-    mv -- "$HOME/.local/bin/assistente" "$HOME/.local/bin/assistente.anterior.$(date +%Y%m%d-%H%M%S-%N)"
-fi
-ln -s -- "$HOME/assistente-ia/scripts/assistente" "$HOME/.local/bin/assistente"
-```
+O SQLite fica em `data/assistant.db` no desenvolvimento e em `$XDG_DATA_HOME/assistente-ia/assistant.db` na instalação. Use `assistente backup` para gerar uma cópia consistente com configuração, prompts e banco. O comando interno `/backup` continua criando um snapshot do banco. Consulte [backup, restauração e migração](docs/BACKUP.md).
 
 ## Exemplos
 
 - Qual é meu sistema operacional?
 - Informe meu processador, placa de vídeo e a memória RAM disponível.
-- Abra o Dolphin na minha pasta pessoal.
+- Abra minha pasta pessoal no gerenciador de arquivos.
 - Abra o navegador na página https://www.google.com.
 - Execute `uname -a` na minha pasta pessoal.
-- Abra o Dolphin na minha pasta pessoal e informe a quantidade de RAM do computador.
+- Abra a pasta de teste e informe a quantidade de RAM do computador.
 
-Aberturas gráficas informam o estado do pedido ao sistema. Websites e comandos de terminal pedem confirmação. O terminal aceita as combinações de diagnóstico exibidas em `/tools`.
+Aberturas gráficas informam o estado do pedido ao sistema. Arquivos e comandos de terminal exigem confirmação. A abertura de URLs segue a política de `desktop.open_website`. O terminal aceita as combinações de diagnóstico exibidas em `/tools`.
 
 ## Internet
 
@@ -88,7 +98,7 @@ A integração opcional usa o modelo instalado `qwen3.5:9b` e verifica uma chama
 
 ## Extensão
 
-Implemente uma função Python que retorne um dicionário serializável e declare uma instância de `Tool` com nome, descrição, schema, categoria, risco e política. Se a função suporta timeout, declare o valor e receba o argumento `timeout`. Use `prepare` para validar e normalizar valores que devem aparecer na confirmação, como caminhos e executáveis. Registre a ferramenta no ponto de composição em `main.py` e habilite-a no perfil desejado. O validador do MVP cobre objetos, arrays, strings, números e booleanos, com as restrições usadas pelas ferramentas iniciais.
+Use [Skills](docs/SKILLS.md) para consultar o catálogo e adicionar ferramentas. O [contrato de interação](docs/INTERFACES.md) permite executar o mesmo núcleo em uma interface local independente do terminal.
 
 Consulte [arquitetura](docs/ARCHITECTURE.md), [segurança](docs/SECURITY.md), [roadmap](docs/ROADMAP.md) e [changelog](docs/CHANGELOG.md).
 

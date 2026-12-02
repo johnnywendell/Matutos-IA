@@ -16,7 +16,7 @@ from core.tool_registry import Tool, ToolRegistry, object_schema
 from interfaces.cli import CLI
 from internet.http_client import Response
 from internet.service import WebService
-from main import ROOT, read_config
+from core.runtime import ROOT, read_config
 from storage.database import Database
 from tools.web import WebSelection, tools_for
 
@@ -146,7 +146,7 @@ class OptimizationTest(unittest.TestCase):
             ChatResponse({"role": "assistant", "thinking": "x" * 9000, "tool_calls": calls}, {}),
             ChatResponse({"role": "assistant", "content": "Resposta final."}, {"output_tokens": 12}),
         ]
-        agent = Agent(client, registry, Permissions({}, self.confirm), Context("Português", 8192, 2), {"demo"}, 4, Mock())
+        agent = Agent(client, registry, Permissions({}, self.confirm), Context("Português", 8192, 2), {"demo"}, 4)
         self.assertEqual(agent.respond("Consulta", MODEL), "Resposta final.")
         self.assertEqual(long_result.call_count, 5)
         sent = client.chat.call_args.args[1]
@@ -176,7 +176,7 @@ class OptimizationTest(unittest.TestCase):
         client.chat.return_value = ChatResponse({"role": "assistant", "content": "Resposta."}, {})
         context = Context("Regras do agente", 8192, 2)
         context.turns = [[{"role": "user", "content": "PRIVATE_HISTORY"}, {"role": "assistant", "content": "Ok"}]]
-        agent = Agent(client, registry, permissions, context, set(), 3, Mock())
+        agent = Agent(client, registry, permissions, context, set(), 3)
         agent.selection = selected
         agent.memory_lookup = Mock(return_value=[{"texto": "PRIVATE_MEMORY"}])
         agent.respond("Pesquise FastAPI na internet", MODEL)

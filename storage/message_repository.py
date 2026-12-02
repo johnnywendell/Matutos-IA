@@ -48,6 +48,15 @@ class MessageRepository:
                               (term.casefold(), self.sessions.agent, exclude, exclude, term.casefold(), limit))
             return [dict(row) for row in rows]
 
+    def search_session(self, session: str, term: str, limit=5) -> list[dict]:
+        after = self.sessions.get(session)["context_after"]
+        with self.database.connect() as db:
+            rows = db.execute("""SELECT m.id AS message_id,m.role,m.content,m.extra,m.created
+                                 FROM messages m JOIN turns t ON t.id=m.turn_id
+                                 WHERE t.session_id=? AND t.id>? AND t.state!='running'
+                                   AND instr(fold(m.content),?)>0 ORDER BY t.id DESC,m.position LIMIT ?""", (session, after, term.casefold(), limit))
+            return [dict(row) for row in rows]
+
     def begin(self, session: str, model: str, user: dict) -> tuple[int, int]:
         self.sessions.get(session)
         with self.database.connect(write=True) as db:
@@ -81,7 +90,10 @@ class MessageRepository:
             returncode = None
         with self.database.connect(write=True) as db:
             state = db.execute("SELECT state FROM tool_executions WHERE turn_id=? AND position=?", (turn, position)).fetchone()[0]
-            state = "denied" if state == "denied" else "failed" if result.get("ok") is False else "completed"
+            if result.get("estado") == "efeito_desconhecido":
+                state = "unknown"
+            elif state != "denied":
+                state = "failed" if result.get("ok") is False else "completed"
             db.execute("UPDATE tool_executions SET state=?,elapsed=?,returncode=? WHERE turn_id=? AND position=?",
                        (state, elapsed, returncode, turn, position))
             db.execute("UPDATE messages SET state=?,content=? WHERE turn_id=? AND position=?", (state, encode(scrub(result)), turn, position))

@@ -1,0 +1,10 @@
+{
+  "roles": {
+    "default": null,
+    "fast": null,
+    "reasoning": null,
+    "vision": null,
+    "coding": null,
+    "embedding": null
+  }
+}

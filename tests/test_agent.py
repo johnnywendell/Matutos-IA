@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 from core.agent import Agent
 from core.context import Context
-from core.exceptions import AssistenteError, ProviderError
+from core.exceptions import AssistenteError
 from core.inference import ChatResponse, Model
 from core.permissions import Permissions, Policy, Risk
 from core.tool_registry import Tool, ToolRegistry, object_schema
@@ -28,7 +28,7 @@ class AgentTest(unittest.TestCase):
         registry.register(Tool("a", "Sistema", object_schema({}), self.run_a, "teste", Risk.SYSTEM, Policy.ALLOW))
         registry.register(Tool("b", "Abrir", object_schema({}), self.run_b, "teste", Risk.APP, Policy.ASK))
         self.context = Context("Responda em português.", 32768)
-        self.agent = Agent(self.client, registry, Permissions({}, self.confirm), self.context, {"a", "b"}, 2, Mock())
+        self.agent = Agent(self.client, registry, Permissions({}, self.confirm), self.context, {"a", "b"}, 2)
 
     def test_multiple_tools_and_native_messages(self):
         first = reply("", "a", "b")
@@ -74,11 +74,9 @@ class AgentTest(unittest.TestCase):
         alternative = Model("qwen3:14b", 0.2, 4096, 1024, 0, False)
         cli = CLI(self.agent, {"9b": MODEL, "14b": alternative}, "9b")
         self.agent.respond("Primeiro", MODEL)
-        self.client.unload.side_effect = ProviderError("indisponível")
-        with patch("builtins.print") as warning:
-            cli.change_model("14b")
+        cli.change_model("14b")
         self.assertEqual(cli.alias, "14b")
-        warning.assert_called_once()
+        self.client.unload.assert_not_called()
         self.agent.respond("Segundo", cli.models[cli.alias])
         model, messages, _ = self.client.chat.call_args.args
         self.assertEqual(model, alternative)
@@ -93,17 +91,17 @@ class AgentTest(unittest.TestCase):
     def test_personal_defaults_allow_multi_tool_round_trip(self):
         from main import build_cli
 
-        with patch("main.configure"), patch("main.notify"), patch("tools.system._gpu_names", return_value=[]), patch("tools.desktop.launch", return_value={"ok": True}):
+        with patch("core.runtime.configure"), patch("main.notify"), patch("core.runtime.Environment.desktop", return_value={"estado": "ok"}), patch("environment.applications.Applications._resolve", return_value=(("/usr/bin/fixture",), "fixture")), patch("tools.desktop.launch", return_value={"ok": True}):
             cli = build_cli()
             cli.agent.client = self.client
             self.client.chat.side_effect = [
                 ChatResponse({"role": "assistant", "content": "", "tool_calls": [
                     {"function": {"name": "abrir_pasta", "arguments": {"path": "~"}}},
-                    {"function": {"name": "obter_informacoes_sistema", "arguments": {}}}]}, {}),
+                    {"function": {"name": "obter_informacoes_sistema", "arguments": {"section": "ram"}}}]}, {}),
                 reply("Pasta aberta e RAM consultada."),
             ]
             self.assertEqual(cli.agent.respond("Abra a pasta pessoal e consulte a RAM.", MODEL), "Pasta aberta e RAM consultada.")
             _, messages, _ = self.client.chat.call_args.args
             tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
             self.assertEqual(tools[0], {"ok": True})
-            self.assertIn("ram_bytes", tools[1])
+            self.assertGreater(tools[1]["ram"]["total_visivel"], 0)

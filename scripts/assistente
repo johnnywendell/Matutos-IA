@@ -2,4 +2,18 @@
 set -eu
 launcher=$(readlink -f -- "$0")
 project=$(CDPATH='' cd -- "$(dirname -- "$launcher")/.." && pwd)
-exec "$project/venv/bin/python" "$project/main.py" "$@"
+if [ -n "${HARNESS_PYTHON:-}" ]; then
+    python=$HARNESS_PYTHON
+elif [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
+    python="$VIRTUAL_ENV/bin/python"
+else
+    python=python3
+    for config in "$project"/.venv/pyvenv.cfg "$project"/*/pyvenv.cfg; do
+        candidate=${config%/*}/bin/python
+        if [ -f "$config" ] && [ -x "$candidate" ]; then
+            python=$candidate
+            break
+        fi
+    done
+fi
+exec "$python" "$project/main.py" "$@"

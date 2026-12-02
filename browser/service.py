@@ -411,7 +411,7 @@ class BrowserService:
                 return {**view, "etapa": "pagina_carregada" if view["titulo"] and view["texto"] else "pagina_parcial"}
             return {**self.inspect(), "etapa": "campo_preenchido" if action == "fill" else "interacao_executada"}
         except Error as exc:
-            raise ToolError("A interação falhou. O resultado pode ser desconhecido.") from exc
+            raise ToolError("A interação falhou. O resultado pode ser desconhecido.", state="efeito_desconhecido") from exc
 
     def submit_search(self, item, term, destination, key, deadline):
         from playwright.sync_api import Error
@@ -437,9 +437,9 @@ class BrowserService:
                 timeout=min(2500, self.remaining(deadline)))
             view = self.inspect(kind="results")
         except Error as exc:
-            raise ToolError("A pesquisa não apresentou resultados verificáveis. Resultado desconhecido.") from exc
+            raise ToolError("A pesquisa não apresentou resultados verificáveis. Resultado desconhecido.", state="efeito_desconhecido") from exc
         if not view["texto"]:
-            raise ToolError("A consulta chegou ao destino, mas o resultado permanece desconhecido.")
+            raise ToolError("A consulta chegou ao destino, mas o resultado permanece desconhecido.", state="efeito_desconhecido")
         return {**view, "etapa": "pesquisa_verificada"}
 
     def capture(self, *, full=False, element=None):

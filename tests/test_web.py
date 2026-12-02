@@ -20,7 +20,7 @@ from internet.search import SearchManager, SearchQuery
 from internet.security import NetworkPolicy, canonical
 from internet.service import WebService
 from internet.sources import SourceRegistry, WebRepository
-from main import ROOT, read_config
+from core.runtime import ROOT, read_config
 from storage.database import Database
 from core.session import SessionManager
 from tools.web import WebSelection, tools_for
@@ -197,6 +197,7 @@ class WebTest(unittest.TestCase):
         from internet.research import ResearchService
 
         web = Mock()
+        web.authorize_search.return_value = "automática"
         web.deadline = monotonic() + 8
         web.search.return_value = {"resultados": [
             {"id": "w1", "dominio": "example.org"},
@@ -234,15 +235,14 @@ class WebTest(unittest.TestCase):
                     settings["database_path"] = str(Path(folder) / "storage" / "assistant.db")
                 return settings
 
-            with patch("main.read_config", side_effect=config), patch("main.configure"), patch("main.notify"), \
-                 patch("tools.system._gpu_names", return_value=[]):
+            with patch("core.runtime.read_config", side_effect=config), patch("core.runtime.configure"), patch("main.notify"):
                 cli = build_cli(Namespace(temporary=False, read_memories=False, model="9b", resume=None))
                 cli.memory.save("note", "A equipe usa Python", "python")
                 cli.web.http.get = Mock(return_value=Response("https://example.org/", "text/html", None, "", PAGE))
                 cli.agent.client = Mock()
                 names = {"consultar_memorias", "obter_informacoes_sistema", "ler_pagina"}
                 calls = [{"function": {"name": name, "arguments": args}} for name, args in (
-                    ("consultar_memorias", {"consulta": "Python"}), ("obter_informacoes_sistema", {}),
+                    ("consultar_memorias", {"consulta": "Python"}), ("obter_informacoes_sistema", {"section": "ram"}),
                     ("ler_pagina", {"reference": "https://example.org/"}))]
                 cli.agent.client.chat.side_effect = [
                     ChatResponse({"role": "assistant", "content": "", "tool_calls": calls}, {}),

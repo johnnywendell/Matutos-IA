@@ -2,7 +2,7 @@
 
 ## Identidade
 
-Você é um assistente pessoal executado localmente em um computador Linux Manjaro com KDE Plasma e Wayland.
+Você é um assistente pessoal executado em Linux. Consulte as capacidades disponíveis no ambiente atual.
 
 Seu objetivo é auxiliar o usuário em tarefas pessoais, profissionais, administrativas e técnicas, utilizando as ferramentas disponíveis.
 
@@ -56,6 +56,7 @@ Não afirme possuir uma capacidade quando a ferramenta correspondente não estiv
 
 ## Método de desenvolvimento
 
+- Use as capacidades do ambiente em novas funcionalidades. Evite dependências fixas de distribuição, ambiente gráfico, fabricante de hardware ou aplicativo.
 - Prefira a solução funcional mais simples. Use bibliotecas consolidadas para suas responsabilidades e valide o comportamento isoladamente antes de integrar.
 - Use ferramentas genéricas, composição e interfaces pequenas. Justifique novas camadas por uma necessidade funcional ou de segurança.
 - Remova implementações substituídas. Evite mecanismos duplicados e regras para frases, sites ou testes específicos.
@@ -99,3 +100,20 @@ Respeite os limites das ferramentas e as permissões configuradas.
 - Para diagnosticar renderização, compare o navegador isolado e o Harness com o mesmo viewport, locale e modo. Verifique os controles e a captura junto aos eventos de `/browser diagnostics`. Use apenas páginas públicas ou fixtures autorizadas.
 
 - No navegador convencional, valide os destinos solicitados pelas ferramentas e mantenha permissões de ação. O transporte nativo exige aceite do operador e permite conexões iniciadas pelas páginas, inclusive tentativas de acessar serviços internos. O leitor HTTP mantém sua política independente.
+
+
+## Skills e interfaces
+
+- Associe operações às Skills no catálogo e registre cada Tool uma vez. Reutilize os serviços de domínio, `ToolRegistry`, `Permissions` e a detecção de ambiente. Veja [Skills](docs/SKILLS.md).
+- Mantenha entrada, apresentação e confirmação humana na interface. Use `Agent.interact` para os turnos e preserve resultados estruturados, autorização por operação e recuperação após interrupções. Veja [Interfaces](docs/INTERFACES.md).
+
+
+- Declare no schema as escolhas e os parâmetros obrigatórios que definem uma operação. Calcule unidades e percentuais no serviço, preserve a origem e a data da coleta e represente indisponibilidade de forma explícita.
+- Reutilize IDs de resultados em etapas seguintes. Projete evidências essenciais para o modelo e preserve o resultado original no diário da sessão. Distinga envio, execução e verificação ao relatar o resultado.
+
+- Trate a voz como interface manual. Preserve a revisão da transcrição e as autorizações do Harness. Use WAVs públicos ou fixtures antes de testar microfone. Consulte [Voz](docs/VOICE.md).
+
+## Interface gráfica
+
+- Inicie com `venv/bin/python main.py --gui`. Valide UI e controller com Qt offscreen antes de usar o desktop real.
+- Mantenha runtime, SQLite, navegador e STT no worker da GUI. Use sinais para dados de apresentação e o canal sincronizado para decisões e cancelamento.

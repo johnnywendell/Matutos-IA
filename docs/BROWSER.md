@@ -6,9 +6,11 @@ O Harness usa Playwright para controlar um navegador convencional. Na instalaç�
 
 Em `config/internet.json`, `browser_engine: "chromium"` com `browser_channel: "chrome"` seleciona o Chrome instalado. Com canal `null`, o motor Chromium usa o binário gerenciado do Playwright. Firefox exige `browser_engine: "firefox"`, canal `null` e um binário Firefox compatível com Playwright. Ajuste `headless`, `browser_timeout`, `browser_viewport`, `browser_locale` e `browser_binaries` conforme o ambiente.
 
-Instalações novas exigem `accept_native_network_risk: true`. O aceite da instalação atual fica no arquivo local `data/browser-native-network-consent`. Um valor explícito em `config/internet.json` prevalece sobre esse estado local. O modelo não pode modificar o aceite. A opção anterior de transporte saiu do fluxo do navegador. O comando de diagnóstico identifica a política ativa. [Limites de segurança](SECURITY.md)
+Instalações novas exigem `accept_native_network_risk: true`. O setup instalado grava o aceite explícito em `internet.json`. No desenvolvimento, a leitura do aceite anterior considera o arquivo local `data/browser-native-network-consent`. Um valor explícito em `config/internet.json` prevalece sobre esse estado local. O modelo não pode modificar o aceite. A opção anterior de transporte saiu do fluxo do navegador. O comando de diagnóstico identifica a política ativa. [Limites de segurança](SECURITY.md)
 
 Com `persistent_profiles: true`, a CLI pode selecionar `/browser profile NOME` para usar um perfil dedicado. `/browser profile temporary` volta ao descartável. A exclusão de perfis dedicados exige confirmação. Sessões temporárias usam exclusivamente perfis descartáveis.
+
+O navegador padrão do desktop atende `abrir_site`. O navegador controlado usa o motor e o canal de `internet.json`. Em servidor sem sessão gráfica, configure `headless: true`. Em uma sessão aberta, `/browser hide` solicita o modo headless após fechar as abas. `/doctor` diferencia binário localizado, sessão gráfica acessível e aceite de rede. A inicialização do motor é a verificação efetiva do binário e das bibliotecas. Pesquisa e leitura HTTP têm caminhos próprios.
 
 ## Operação
 

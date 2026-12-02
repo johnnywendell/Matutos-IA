@@ -22,8 +22,10 @@ def choices(*values):
 
 def tools_for(web, selector):
     def prepare_download(args):
-        reference = args.get("reference")
-        target = web.browser.link(args["element"], download=True) if args.get("element") else web.resolve(reference)
+        reference, element = args.get("reference"), args.get("element")
+        if bool(reference) == bool(element):
+            raise ToolError("Informe somente reference (URL ou ID de fonte) ou element (ID de link na aba).")
+        target = web.browser.link(element, download=True) if element else web.resolve(reference)
         return {"reference": reference, "url": target, "diretorio": str(web.downloads.directory)}
 
     def download(reference, url, diretorio):
@@ -63,14 +65,14 @@ def tools_for(web, selector):
              object_schema({"action": choices("click", "fill", "select", "check", "uncheck", "wait", "press"), "element": SHORT, "value": SHORT},
                            ("action", "element")),
              web.interact, "browser", Risk.TRANSFER, Policy.ASK, prepare=prepare_interaction, authorize=authorize_interaction),
-        Tool("pesquisar_no_site", "Localiza, preenche ou pesquisa na aba. Se o campo estiver fechado, inspecione search_controls, clique com autorização e reinspecione.",
+        Tool("pesquisar_no_site", "Pesquisa no site da aba. term contém apenas a consulta. Para campo oculto, inspecione search_controls. Leia os resultados para relatá-los.",
              object_schema({"action": choices("locate", "fill", "search"), "term": SHORT, "element": SHORT}),
              web.site_search, "browser", Risk.WEB, Policy.ALLOW, prepare=web.prepare_site_search, authorize=web.authorize_site_search),
-        Tool("baixar_arquivo", "Baixa documento público para o diretório dedicado após confirmação.",
+        Tool("baixar_arquivo", "Baixa documento público por reference ou por element. Para ler o PDF salvo, use o id em ler_pdf.",
              object_schema({"reference": STR, "element": SHORT}), download, "documents", Risk.WRITE, Policy.ASK, prepare=prepare_download,
              authorize=lambda perms, args: perms.check("baixar_arquivo", args, Policy.ASK, Risk.WRITE,
                  minimum=Policy.ALLOW if web.requested_download() and not web.temporary else Policy.ASK)),
-        Tool("ler_pdf", "Lê até cinco páginas de PDF de uma fonte pública ou ID de arquivo baixado nesta sessão.",
+        Tool("ler_pdf", "Lê até cinco páginas de PDF. Para o arquivo baixado, use seu id como reference. Sem first e last, lê a primeira página.",
              object_schema({"reference": STR, "first": NUM, "last": NUM, "term": SHORT}, ("reference",)),
              web.document, "documents", Risk.READ, Policy.ALLOW),
         Tool("analisar_pagina_visual", "Descreve a página ou localiza visualmente um controle com action=locate e target. Confirme a pista no DOM.",
@@ -110,7 +112,7 @@ class WebSelection:
         operation = bool(re.match(r"\s*(?:agora\s+)?(?:pesquis[ae]|busqu[ea]|procur[ae]|mand[ae] pesquisar|escreva|digita|digite|clique|abra o primeiro|volt[ae]|avance|role|mostre os resultados|troque de aba|recarregue|atualiza|(?:troca|troque|alter[ae]) a pesquisa)\b", text, re.I))
         visual = bool(re.search(r"screenshot|captur[ea]|descreva visualmente", text, re.I) and
                       re.search(r"página|aba|navegador|imagem", text, re.I))
-        on_page = bool(re.search(r"\b(?:nessa|nesta) (?:página|aba)|página atual\b", text, re.I))
+        on_page = bool(re.search(r"\b(?:nessa|nesta) (?:página|aba)|página atual|(?:neste|nesse|no mesmo) site\b", text, re.I))
         closing = re.fullmatch(r"\s*feche (?:a|esta) aba(?:\s+(\d+))?[.!]?\s*", text, re.I)
         show_results = bool(re.search(r"\b(?:mostr[ae]|list[ae]|exib[ae])\b.*\b(?:resultados|títulos)\b", text, re.I))
         continuation = bool(status["aba"] or web.desktop_url) and (operation or on_page or closing or show_results
@@ -124,7 +126,10 @@ class WebSelection:
                                             or any(re.search(r"\b(?:n[ao]|em)\s+" + re.escape(alias) + r"(?!\w)", text, re.I)
                                                    for site in sites for alias in site["aliases"])
                                             and re.search(r"pesquis|busque", text, re.I))
-                          or continuation and not re.search(r"na (?:internet|web)|fontes oficiais|minhas memórias", text, re.I))
+                          or continuation and (not re.match(r"\s*(?:agora\s+)?" + search_intent + r"\b", text, re.I) or on_page
+                                              or web.desktop_url and (not self.is_public_task or web.search_context())
+                                              or re.match(r"\s*agora\b", text, re.I))
+                          and not re.search(r"na (?:internet|web)|fontes oficiais|minhas memórias", text, re.I))
         if not controlled:
             return None
         def step(action, label, **args):
@@ -162,6 +167,11 @@ class WebSelection:
                   or re.search(r"\b" + search_intent + r"\b\s*(?:nele\s+|nela\s+)?(.*)$", text, re.I))
         if re.search(locate, text, re.I) and search_field:
             return [*plan, site_step("locate", "campo localizado")]
+        if search and reference and not open_site:
+            self.model_search = True
+            current = (status.get("dominio") or "").removeprefix("www.")
+            target = (urlsplit(reference).hostname or "").removeprefix("www.")
+            return [] if current == target else plan
         if search:
             term = re.sub(r"^(?:(?:repositórios|projetos|vídeos)\s+)?(?:por|sobre|de)\s+", "", search[1].strip(), flags=re.I)
             for site in sites:
@@ -196,6 +206,7 @@ class WebSelection:
         self.finished_research = False
         self.web.begin(text, model)
         self.is_public_task = self.web.public_scope
+        self.model_search = False
         plan = self.browser_plan(text) if self.web.enabled else None
         self.search_opener = None
         self.recovering = False
@@ -207,7 +218,7 @@ class WebSelection:
             self.web.remember_search_context()
         self.web.operational.begin("navegador" if self.browser_task else "", plan[-1][2] if plan else "", plan or [])
         self.browser_requirement = ""
-        if self.browser_task and not plan:
+        if self.browser_task and (not plan or self.model_search):
             self.browser_requirement = "operacao_verificada"
             for pattern, evidence in ((r"\b(?:pesquise|busque|fazer uma pesquisa)\b", "pesquisa_verificada"),
                                       (r"\b(?:controles|inspecione)\b", "pagina_inspecionada"),
@@ -219,11 +230,13 @@ class WebSelection:
                     break
         if self.browser_task:
             self.web.public_scope = True
-        if (not self.browser_task and re.search(r"\b(?:ram|memória)\b", text, re.I)
-                and re.search(r"disponível|livre", text, re.I)
-                and re.search(r"computador|máquina|sistema", text, re.I)
-                and not re.search(r"compare|pesquis|terminal|comando|baixe|e também", text, re.I)):
-            self.web.operational.begin("sistema", "RAM disponível", [("obter_informacoes_sistema", {}, "RAM consultada")])
+            if not plan or self.model_search:
+                references = web_references(text)
+                if not references:
+                    references = {site["url"] for site in self.web.sites.values()
+                                  if any(mentions(text, alias) for alias in site["aliases"])}
+                if len(references) == 1:
+                    self.web.operational.evidence["destino_solicitado"] = next(iter(references))
         self.document_task = bool(re.search(r"pdf|último arquivo|acabou de baixar|\bbaixe\b", text, re.I))
         if self.document_task:
             self.groups.add("documents")
@@ -231,7 +244,8 @@ class WebSelection:
                 self.groups.add("browser")
             direct = HTTP_URL.findall(text)
             if len(direct) == 1 and self.web.requested_download() and re.match(r"\s*(?:baixe|faça o download)\b", text, re.I):
-                self.web.operational.pending.append(("baixar_arquivo", {"reference": direct[0].rstrip(".,;")}, "arquivo baixado e verificado"))
+                self.web.operational.begin("documentos", "arquivo verificado",
+                                           [("baixar_arquivo", {"reference": direct[0].rstrip(".,;")}, "arquivo baixado e verificado")])
             if self.web.last_download and re.search(r"\b(?:leia|ler)\b", text, re.I) and re.search(r"último|acabou de baixar", text, re.I):
                 self.web.operational.pending.append(("ler_pdf", {"reference": self.web.last_download}, "PDF lido"))
         if self.browser_task:
@@ -325,10 +339,6 @@ class WebSelection:
             completed = ", ".join(operational.completed)
             prefix = f"Etapas verificadas: {completed}. " if completed else ""
             return self.with_transition(prefix + "Etapa pendente: " + operational.pending[0][2] + ". " + operational.errors[-1])
-        if operational.capability == "sistema":
-            available = result.get("ram_bytes", {}).get("MemAvailable")
-            return (f"Seu computador tem {available / (1024 ** 3):.2f} GiB de RAM disponível.".replace(".", ",", 1)
-                    if available is not None else "A quantidade de RAM disponível não foi retornada pelo sistema.")
         if result.get("arquivo") and result.get("sha256"):
             return f"Arquivo baixado e verificado. {result['arquivo']} ({result['bytes']} bytes). SHA-256 {result['sha256']}."
         if result.get("analise"):
@@ -367,7 +377,7 @@ class WebSelection:
         local = self.local
         if self.browser_task:
             local = frozenset()
-        if not self.browser_task and self.is_public_task and not re.search(r"\b(ram|sistema|dolphin|aplicativo|terminal|comando|abra)\b", self.web.text, re.I):
+        if not self.browser_task and self.is_public_task and not self.document_task and not re.search(r"\b(ram|sistema|aplicativo|terminal|comando|abra)\b", self.web.text, re.I):
             local = self.local & {"obter_informacoes_sistema"}
         return local | {tool.name for tool in self.registry.list(self.extra)
                              if (tool.category == "web_discovery" or tool.category in self.groups)
@@ -388,7 +398,7 @@ class WebSelection:
         if self.browser_task or self.document_task or self.web.operational.pending:
             self.web.operational.record(name, result)
         if name == "pesquisar_aprofundado" and result.get("suficiente") and self.web.public_scope and not self.browser_task:
-            self.finished_research = not re.search(r"\b(abra|baixe|baixar|download|salve|exporte|navegue|ram|sistema|terminal|comando|aplicativo|dolphin)\b", self.web.text, re.I)
+            self.finished_research = not re.search(r"\b(abra|baixe|baixar|download|salve|exporte|navegue|ram|sistema|terminal|comando|aplicativo)\b", self.web.text, re.I)
         if name in {"pesquisar_web", "pesquisar_aprofundado"} and (result.get("resultados") or result.get("fontes_extraidas")):
             self.groups.add("web_read")
 
