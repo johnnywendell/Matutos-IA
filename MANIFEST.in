@@ -4,5 +4,7 @@ prune pilots
 prune data
 prune logs
 prune backups
+global-exclude *.wav *.flac *.mp3 *.onnx
+include voice/resources/matuto.onnx voice/resources/MATUTO.md
 exclude config/*.json
 prune config/prompts

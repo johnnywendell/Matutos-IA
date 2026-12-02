@@ -40,7 +40,24 @@ class AgentTest(unittest.TestCase):
         _, messages, _ = self.client.chat.call_args.args
         self.assertEqual(messages[2], first.message)
         self.assertEqual([m["tool_name"] for m in messages[3:]], ["a", "b"])
-        self.assertEqual(json.loads(messages[3]["content"]), {"ram": 32})
+        self.assertEqual(json.loads(messages[3]["content"]), {"ram": 32, "ok": True, "estado_execucao": "concluida"})
+
+    def test_failed_tool_prevents_success_claim_without_evidence(self):
+        self.run_a.return_value = {"ok": False, "estado_execucao": "concluida", "arquivo": "fantasma.txt",
+                                   "erro": "Gravação falhou."}
+        self.client.chat.side_effect = [reply("", "a"), reply("Arquivo criado.")]
+        self.assertEqual(self.agent.respond("Crie o arquivo", MODEL), "Gravação falhou.")
+        result = json.loads(self.context.turns[-1][2]["content"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["estado_execucao"], "falha")
+
+    def test_external_launch_only_confirms_dispatch(self):
+        self.run_a.return_value = {"ok": True, "estado": "solicitacao_enviada", "janela_verificada": False,
+                                   "status": "Solicitação de abertura enviada."}
+        self.client.chat.side_effect = [reply("", "a"), reply("Página carregada.")]
+        self.assertEqual(self.agent.respond("Abra o site", MODEL), "Solicitação de abertura enviada.")
+        result = json.loads(self.context.turns[-1][2]["content"])
+        self.assertEqual(result["estado_execucao"], "solicitada")
 
     def test_denied_unknown_failure_and_repetition(self):
         self.run_a.side_effect = OSError
@@ -103,5 +120,5 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(cli.agent.respond("Abra a pasta pessoal e consulte a RAM.", MODEL), "Pasta aberta e RAM consultada.")
             _, messages, _ = self.client.chat.call_args.args
             tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
-            self.assertEqual(tools[0], {"ok": True})
+            self.assertEqual(tools[0], {"ok": True, "estado_execucao": "concluida"})
             self.assertGreater(tools[1]["ram"]["total_visivel"], 0)

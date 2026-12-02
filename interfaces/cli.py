@@ -38,6 +38,9 @@ def notify(name: str, result: dict | None) -> None:
                   "analisar_pagina_visual": "[Visão] Processando a captura…"}
         print(labels.get(name, f"  → {safe_text(name[:80])}"), flush=True)
         return
+    if result.get("ok") is False:
+        print("  " + safe_text(str(result.get("erro") or "Operação sem sucesso.")[:180]))
+        return
     for key, label in (("resultados", "resultados encontrados"), ("fontes_extraidas", "fontes extraídas")):
         if key in result:
             print(f"  {len(result[key])} {label}.")
@@ -172,6 +175,21 @@ class CLI:
                 raise AssistenteError("Arquivo de permissões indisponível.")
             permissions.reload()
             print("Permissões recarregadas.")
+        elif query.startswith("set ") and hasattr(self, "configuration"):
+            from core.config_management import publish, read_documents, set_policies
+            from .setup import yes
+
+            _, _, assignment = query.partition(" ")
+            op, _, value = assignment.partition(" ")
+            if not value:
+                raise AssistenteError("Use /permissions set OPERAÇÃO allow|ask|deny|inherit.")
+            original, docs = read_documents(self.configuration.paths, ("permissions",))
+            set_policies(docs["permissions"], {op: None if value == "inherit" else value})
+            if yes("Gravar regra persistente de autorização?"):
+                _, backup = publish(self.configuration.paths, original, docs)
+                permissions.reload()
+                print("Backup", backup)
+                print(json.dumps(permissions.describe(op), ensure_ascii=False, indent=2))
         elif query.startswith("show "):
             op = query.removeprefix("show ").strip()
             if op not in OPERATIONS:

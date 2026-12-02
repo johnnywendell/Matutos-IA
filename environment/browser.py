@@ -33,4 +33,4 @@ def browser_availability(browser, headless):
         directory = browser.binaries / f"{name}-{revision}"
         if any(os.access(path, os.X_OK) and path.is_file() for path in directory.glob(f"*/{executable}")):
             return True, "binário gerenciado localizado"
-    return False, f"binário Playwright de {component} ausente"
+    return False, f"binário Playwright de {component} ausente. Instale o motor no cache configurado (docs/INSTALLATION.md)."

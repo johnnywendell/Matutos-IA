@@ -50,7 +50,14 @@ class Context:
         ratio = self.factors.get(self.model, self.bytes_per_token)
         budget = self.budget(context_size, max_output_tokens)
         overhead = 256 + size(tools)
-        remaining = budget - overhead - cost([self.system, *active])
+        system = self.system
+        if any(message["role"] == "tool" for message in active):
+            system = {**system, "content": system["content"] + (
+                "\n\nInterprete estado_execucao e a evidência de cada ferramenta. ok=false indica insucesso. "
+                "Solicitada confirma encaminhamento e iniciada confirma início. "
+                "Confirme carregamento, janela aberta ou arquivo criado somente com evidência do efeito. "
+                "Relate bloqueios e recusas sem repetir a chamada.")}
+        remaining = budget - overhead - cost([system, *active])
         if remaining < 0:
             raise ContextError(f"A solicitação e seus dados excederam o orçamento de contexto ({budget - remaining} de {budget} bytes estimados).")
         if self.operational:
@@ -93,7 +100,7 @@ class Context:
                                "historico": sum(cost(turn) for turn in recent), "auxiliares": cost(current[:1])-cost(active[:1]),
                                "chamadas": cost(m for m in active[1:] if m["role"] == "assistant"),
                                "resultados": cost(m for m in active[1:] if m["role"] == "tool"), "margem": 256}}
-        return [self.system, *(message for turn in reversed(recent) for message in turn), *current]
+        return [system, *(message for turn in reversed(recent) for message in turn), *current]
 
     def observe(self, messages, tools, prompt_tokens):
         if type(prompt_tokens) is not int or prompt_tokens < 1:

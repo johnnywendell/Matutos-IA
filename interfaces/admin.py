@@ -1,8 +1,10 @@
+import json
 from time import monotonic
 from core.version import version
 from core.paths import CODE
 
 from core.models import ROLES
+from core.permissions import OPERATIONS
 from core.exceptions import AssistenteError, ProviderError
 from .session_cli import display
 
@@ -10,10 +12,11 @@ HELP = (
     "/providers  /provider info|health|loaded ID\n"
     "/models [refresh]  /model info [MODELO]  /model roles  /model role RESPONSABILIDADE [MODELO]\n"
     "/model benchmark MODELO  /model unload [MODELO]\n"
-    "/agents  /agent ID  /agent info  /config [path|validate|reload]\n"
+    "/agents  /agent ID  /agent info  /agent set JSON  /config [path|validate|reload]\n"
     "/doctor [details]  /system [info|hardware|desktop|capabilities|refresh|packages|audio]\n"
     "/apps [defaults|refresh]  /system package NOME\n"
-    "/skills [refresh]  /skill info|enable|disable ID"
+    "/permissions [show OPERAÇÃO|set OPERAÇÃO allow|ask|deny|inherit]\n"
+    "/skills [refresh]  /skill info|enable|disable ID  /web-config status|set JSON"
 )
 
 
@@ -40,10 +43,62 @@ def tool_command(cli, action=None, identity=None):
              for name, state in group["ferramentas"].items() if identity in (None, name)})
 
 
+def web_settings(config, *, legacy_consent=False):
+    from core.config_management import WEB_FIELDS, WEB_GROUPS
+
+    return {**{key: config.internet.get(key, legacy_consent if key == "accept_native_network_risk" else None) for key in WEB_FIELDS},
+            **{f"grupo.{group}": config.groups.get(group, True) for group in WEB_GROUPS}, "sites": config.sites}
+
+
+def web_config(paths, config, argument, *, legacy_consent=False):
+    from core.config_management import publish, read_documents, set_web_settings
+    from core.permissions import NATIVE_NETWORK_NOTICE
+    from .setup import yes
+
+    if argument in {"", "status"}:
+        display(web_settings(config, legacy_consent=legacy_consent))
+    elif argument.startswith("set "):
+        changes = json.loads(argument.removeprefix("set "))
+        if not isinstance(changes, dict):
+            raise ValueError("Forneça um objeto JSON com as opções a alterar.")
+        original, documents = read_documents(paths, ("internet", "tools", "sites"))
+        set_web_settings(documents, changes)
+        if changes.get("accept_native_network_risk") is True:
+            print(NATIVE_NETWORK_NOTICE)
+            print("O aceite persistente se aplica às próximas sessões deste Harness até ser revogado.")
+        if yes("Gravar configuração web persistente?"):
+            _, backup = publish(paths, original, documents)
+            display({"backup": str(backup), "ativacao": "Reinicie a interface ou use /config reload."})
+    else:
+        raise AssistenteError("Use web-config status ou web-config set com um objeto JSON.")
+
+
+def web_diagnostic(agent, web, environment, browser_state):
+    browser = web.browser
+    return {
+        "perfil_ativo": agent.identity,
+        "web_na_sessao": web.enabled,
+        "motor": browser.engine, "canal": browser.channel, "headless": browser.headless,
+        "aceite_rede_nativa": ("legado_local" if web.legacy_native_consent else "persistente" if browser.native_configured else
+                               "temporario" if browser.native_session else "pendente"),
+        "modulos": {key: value for key, value in environment.modules().items()
+                    if key in {"playwright", "ddgs", "bs4", "trafilatura", "pymupdf"}},
+        "binario": browser_state(browser.headless),
+        "verificacao": "A sondagem do binário não inicia o navegador. Use a operação Iniciar para verificar bibliotecas e sandbox.",
+        "ferramentas": {name: state for name, state in agent.registry.capabilities(agent.allowed, agent.permissions).items()
+                        if state["skill"] in {"browser", "documents", "internet"} or name == "abrir_site"},
+        "permissoes_por_operacao": {op: agent.permissions.describe(op)["efetiva"] for op in sorted(OPERATIONS)
+                                   if op.startswith(("browser.", "internet.", "documents.", "reports."))},
+    }
+
+
 def command(cli, verb, argument):
     config = cli.configuration
     providers, models = config.providers, config.models
     action, _, value = argument.partition(" ")
+    if verb == "/web-config":
+        web_config(config.paths, config, argument, legacy_consent=cli.web.legacy_native_consent)
+        return True
     if verb in {"/doctor", "/system", "/apps"}:
         return environment_command(cli, verb, argument)
     if verb in {"/skills", "/skill"}:
@@ -134,6 +189,22 @@ def command(cli, verb, argument):
     elif verb == "/agent":
         if action in {"", "info"}:
             display({"agente": cli.agent_id, "perfil": config.agents[cli.agent_id], "modelo": cli.alias})
+        elif action == "set":
+            from core.config_management import publish, read_documents
+            from .setup import yes
+
+            changes = json.loads(value)
+            editable = {"tools", "web_tools", "persistent_tools", "tool_groups", "enabled_skills", "disabled_tools", "permissions"}
+            if not isinstance(changes, dict) or set(changes) - editable:
+                raise ValueError("Informe um objeto JSON com seletores ou restrições do perfil ativo.")
+            original, documents = read_documents(config.paths, ("agents",))
+            profile = documents["agents"]["agents"][cli.agent_id]
+            profile.update(changes)
+            if profile.get("enabled_skills") is None:
+                profile.pop("enabled_skills", None)
+            if yes(f"Gravar alterações no perfil {cli.agent_id}?"):
+                _, backup = publish(config.paths, original, documents)
+                display({"backup": str(backup), "ativacao": "Use /config reload."})
         elif action != cli.agent_id:
             replacement = cli.switch_agent(action)
             cli.use(replacement)
@@ -217,7 +288,7 @@ def environment_command(cli, verb, action):
         audio = env.audio()
         report = {"harness": version(), "instalacao": installation_report(cli.configuration.paths, cli.configuration), "sistema": env.info(), "hardware": hardware, "desktop": env.desktop(),
                   "aplicativos": env.apps.defaults() if env.options["applications"] else {"estado": "desabilitado"},
-                  "gerenciadores": env.packages(details=detailed), "audio": audio, "voz": voice_status(cli.configuration.paths),
+                  "gerenciadores": env.packages(details=detailed), "audio": audio, "voz": voice_status(cli.configuration.paths, detailed=detailed),
                   "desktop_qt": gui_report(),
                   "navegador_controlado": {"motor": browser.engine, "canal": browser.channel, "headless_configurado": browser.headless,
                                            "aceite_rede_nativa": browser.enabled, "modos": browser_status},
@@ -230,6 +301,7 @@ def environment_command(cli, verb, action):
             cli.load_config()
         except (AssistenteError, OSError, ValueError, KeyError, TypeError):
             report["configuracao_em_disco"] = "erro de validação; consulte /config validate"
+        report["capacidades_web"] = web_diagnostic(cli.agent, cli.web, env, cli.browser_state)
         report["skills"] = cli.agent.registry.skills(details=detailed)
         if detailed:
             report["ferramentas"] = capabilities(hardware, audio)

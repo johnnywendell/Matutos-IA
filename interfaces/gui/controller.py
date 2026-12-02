@@ -22,8 +22,9 @@ from core.privacy import scrub
 from core.runtime import build_harness
 from voice.audio import probe_devices
 from voice.interaction import listen
-from voice.settings import MODELS, VoiceSettings, WakeSettings, select_model
-from voice.stt import FasterWhisper, model_available
+from voice.settings import VoiceSettings, WakeSettings, select_model
+from voice.matuto_resources import VERSION as MATUTO_VERSION, native, prepare as prepare_matuto, report as matuto_report
+from voice.stt import FasterWhisper
 from voice.wake import Matuto, model_available as wake_available, play_cues, wait_for_wake
 
 from . import administration
@@ -154,9 +155,10 @@ class Worker(QThread):
                 self.voice = VoiceSettings.load(self.paths)
             config = self.voice
             stt_config = replace(config, wake=WakeSettings())
-            if self.recognizer is None or self.voice_config != stt_config:
+            path = stt_config.model_path(self.paths)
+            if self.recognizer is None or self.voice_config != stt_config or self.recognizer.path != path:
                 self.close_voice()
-                self.recognizer = FasterWhisper(stt_config, stt_config.model_path(self.paths))
+                self.recognizer = FasterWhisper(stt_config, path)
                 self.voice_config = stt_config
             if test:
                 results = []
@@ -185,9 +187,8 @@ class Worker(QThread):
 
     def wake_report(self):
         config = self.wake_config()
-        folder = self.paths.storage(config.wake.model)
-        return {"enabled": config.wake.enabled, "available": wake_available(folder),
-                "loaded": self.detector is not None, "error": self.wake_error}
+        return {"enabled": config.wake.enabled, "available": wake_available(config.wake_source(self.paths)),
+                "loaded": self.detector is not None, "error": self.wake_error, "version": MATUTO_VERSION}
 
     def close_wake(self):
         detector, self.detector = self.detector, None
@@ -203,7 +204,7 @@ class Worker(QThread):
                 raise Cancelled()
 
         config = self.wake_config()
-        folder = self.paths.storage(config.wake.model)
+        folder = config.wake_source(self.paths)
         self.wake_error = None
         promoted = False
 
@@ -290,6 +291,17 @@ class Worker(QThread):
                     self.updated.emit(key, "notice", scrub(str(exc)))
             elif operation == "wake":
                 return self.done.emit(key, self.wake_turn(job))
+            elif operation == "wake_prepare":
+                def checkpoint():
+                    if cancellation.is_set():
+                        raise Cancelled()
+
+                changed = prepare_matuto(self.paths, checkpoint, lambda text: self.updated.emit(key, "wake_prepare", text))
+                if changed and native(self.wake_config().wake.model):
+                    self.close_wake()
+                    self.wake_error = None
+                    self.updated.emit(key, "wake_config", self.wake_report())
+                return self.done.emit(key, ("admin_applied", ("wake", "Extratores do Matuto verificados.")))
             elif operation in ("send", "voice"):
                 response = self.interact(job, value if operation == "send" else "", "gui" if operation == "send" else "voice")
                 self.updated.emit(key, "session_metadata", self.snapshot())
@@ -341,16 +353,19 @@ class Worker(QThread):
                 config = self.wake_config().wake
                 if value is not None:
                     config = WakeSettings.validate(value["wake"])
-                return self.done.emit(key, ("wake_settings", (config, bool(value and value["persist"]))))
+                report = matuto_report(self.paths, config.model)
+                return self.done.emit(key, ("wake_settings", (config, bool(value and value["persist"]), report)))
             elif operation == "voice_settings":
                 self.voice_revision = fingerprint(self.paths.config)
                 config = self.voice or VoiceSettings.load(self.paths)
-                installed = {name: model_available(replace(config, model=name).model_path(self.paths)) for name in MODELS}
+                self.close_voice()
                 try:
                     inputs, error = probe_devices(), None
                 except AssistenteError as exc:
                     inputs, error = (), str(exc)
-                return self.done.emit(key, ("voice_settings", (config, installed, inputs, error)))
+                return self.done.emit(key, ("voice_settings", (config, self.paths, inputs, error)))
+            elif operation == "voice_models_updated":
+                return self.done.emit(key, ("admin_applied", ("voice", "Catálogo Whisper atualizado.")))
             elif operation == "save_voice":
                 value = dict(value)
                 persistent = value.pop("persist", False)

@@ -20,21 +20,23 @@ class Response:
 
 
 class HTTPClient:
+    normalize = staticmethod(canonical)
+
     def __init__(self, policy, timeout=12, max_bytes=2_000_000):
         self.policy, self.timeout, self.max_bytes = policy, timeout, max_bytes
 
     @contextmanager
-    def open(self, url, *, timeout=None, limit=None, accept=None):
+    def open(self, url, *, timeout=None, limit=None, accept=None, idle_timeout=None):
         deadline = monotonic() + min(self.timeout, timeout if timeout is not None else self.timeout)
         limit = self.max_bytes if limit is None else limit
-        current = canonical(url)
+        current = self.normalize(url)
         for _ in range(5):
             p, host, port, addresses = self.policy.target(current)
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise NetworkError("Tempo de rede excedido.", "prazo_http", "timeout")
             kind = http.client.HTTPSConnection if p.scheme == "https" else http.client.HTTPConnection
-            conn = kind(host, port, timeout=remaining)
+            conn = kind(host, port, timeout=min(remaining, idle_timeout or remaining))
             # O socket usa o endereço validado. HTTPS mantém hostname, SNI e verificação do certificado.
             conn._create_connection = lambda _endpoint, seconds, _source: socket.create_connection((addresses[0], port), seconds)
             target = quote(p.path or "/", safe="/%:@!$&'()*+,;=-._~")
@@ -50,7 +52,7 @@ class HTTPClient:
                             location = reply.getheader("Location")
                             if not location:
                                 raise ToolError("Redirecionamento HTTP sem destino.")
-                            current = canonical(urljoin(current, location))
+                            current = self.normalize(urljoin(current, location))
                             continue
                         if reply.status != 200:
                             raise ToolError(f"Leitura interrompida por HTTP {reply.status}.")
@@ -59,7 +61,7 @@ class HTTPClient:
                         declared = reply.getheader("Content-Length", "")
                         if declared.isdecimal() and (len(declared) > 12 or int(declared) > limit):
                             raise NetworkError("Resposta excede o limite configurado.", "limite_de_bytes")
-                        yield current, reply.headers, self._chunks(reply, limit, deadline, sock)
+                        yield current, reply.headers, self._chunks(reply, limit, deadline, sock, idle_timeout)
                         return
             except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
                 category = "timeout" if isinstance(exc, TimeoutError) else "falha_transporte"
@@ -67,7 +69,7 @@ class HTTPClient:
         raise ToolError("Limite de redirecionamentos atingido.")
 
     @staticmethod
-    def _chunks(response, limit, deadline, sock):
+    def _chunks(response, limit, deadline, sock, idle_timeout=None):
         total = 0
         while True:
             remaining = deadline - monotonic()
@@ -75,7 +77,7 @@ class HTTPClient:
                 raise NetworkError("Tempo de leitura HTTP excedido.", "prazo_http", "timeout")
             if sock is not None:
                 try:
-                    sock.settimeout(remaining)
+                    sock.settimeout(min(remaining, idle_timeout or remaining))
                 except OSError:
                     # A resposta pode manter o descritor via makefile mesmo após fechar o socket lógico.
                     pass

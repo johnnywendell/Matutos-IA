@@ -5,11 +5,9 @@ from pathlib import Path
 from core.config_io import read_object
 from core.exceptions import AssistenteError
 
-MODELS = {
-    "base": "Systran/faster-whisper-base", "small": "Systran/faster-whisper-small",
-    "medium": "Systran/faster-whisper-medium", "large-v3-turbo": "dropbox-dash/faster-whisper-large-v3-turbo",
-    "large-v3": "Systran/faster-whisper-large-v3",
-}
+from .model_catalog import CATALOG
+
+MODELS = {name: repository for name, (repository, _, _) in CATALOG.items()}
 
 
 def vocabulary(*groups):
@@ -27,7 +25,7 @@ def vocabulary(*groups):
 @dataclass(frozen=True)
 class WakeSettings:
     enabled: bool = False
-    model: str = "models/wake/matuto-0.3.0"
+    model: str = "matuto"
     threshold: float = 0.975
     consecutive: int = 3
     end_silence_ms: int = 900
@@ -125,17 +123,24 @@ class VoiceSettings:
         return config
 
     def model_path(self, paths):
-        return paths.storage(f"models/stt/faster-whisper-{self.model}")
+        from .models import model_path
+
+        return model_path(paths, self.model)
+
+    def wake_source(self, paths):
+        from .matuto_resources import model_source
+
+        return model_source(paths, self.wake.model)
 
 
 def select_model(config, paths, name):
     from dataclasses import replace
-    from .stt import model_available
+    from .stt import usable_model
 
     if name not in MODELS:
         raise AssistenteError(f"Modelo STT desconhecido: {name}.")
     selected = replace(config, model=name)
-    if not model_available(selected.model_path(paths)):
+    if not usable_model(selected.model_path(paths), name):
         raise AssistenteError(f"Modelo STT local incompleto em {selected.model_path(paths)}.")
     return selected
 

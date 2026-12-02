@@ -98,6 +98,7 @@ class TurnInteraction:
         self.running_tool = None
         self.last_finished = None
         self.results = []
+        self.refused = set()
 
     def emit(self, kind, state=None, **data):
         if state:

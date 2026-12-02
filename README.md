@@ -1,4 +1,4 @@
-# Assistente IA 0.8.0
+# Assistente IA 0.8.1
 
 O Assistente IA é um Harness experimental para Linux. Ele conecta um modelo de linguagem a ferramentas locais e mantém regras de permissão por operação. Oferece terminal e desktop Qt, sessões e memória local, diagnóstico, leitura web e de documentos, navegador controlado e entrada de voz opcional.
 
@@ -27,9 +27,9 @@ No seletor da barra lateral, acesse a central de Skills, ferramentas, permissõe
 
 ## Voz local
 
-O extra `voice` instala as bibliotecas de voz. Coloque os pesos autorizados no diretório de modelos local. Use `voice models` para conferir os pesos, `voice devices` para listar entradas, `--voice` para habilitar a interface e `/voice listen` para iniciar cada gravação. `/voice model NOME` troca o STT da sessão e `voice benchmark` compara modelos com os mesmos WAVs. Veja [instalação de voz, configuração e teste manual](docs/VOICE.md).
+A instalação completa prepara as bibliotecas de voz. Obtenha o Whisper separadamente em **Voz → Configurar voz → Gerenciar modelos Whisper** ou com `assistente voice model download base`. Em seguida, selecione o modelo na GUI ou com `assistente voice model select base`. Os pesos persistem em `${XDG_DATA_HOME:-$HOME/.local/share}/assistente-ia/models/stt/` ao trocar de checkout ou venv. Use `voice models` para consultar o estado e `/voice listen` para iniciar a captura no terminal após habilitar a voz. Veja [instalação de voz, configuração e teste manual](docs/VOICE.md).
 
-A GUI oferece ativação experimental por Matuto 0.3.0, desabilitada por padrão. Veja a [preparação local e a aceitação no Manjaro](docs/VOICE.md#ativação-experimental-com-matuto).
+**Matuto** é a palavra oficial de ativação do Assistente IA. O Harness inclui o classificador 0.3.0. Na GUI, abra **Ativação por voz → Preparar ou reparar extratores** e confirme a obtenção dos dois componentes externos, caso o uso seja permitido pelas condições da fonte. Depois habilite a escuta em **Configurar ativação**. A escuta contínua vem desabilitada e o uso dispensa treinamento próprio. Veja o [guia do Matuto e o roteiro de microfone](docs/VOICE.md#ativação-com-matuto).
 
 ## Configuração e seleção
 

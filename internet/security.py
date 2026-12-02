@@ -14,8 +14,8 @@ class NetworkError(ToolError):
         self.network_reason, self.network_category = reason, category
 
 
-def url_parts(url):
-    if not isinstance(url, str) or len(url) > 2048 or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url:
+def url_parts(url, *, signed_query=False):
+    if not isinstance(url, str) or len(url) > (8192 if signed_query else 2048) or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url:
         raise NetworkError("URL da internet inválida.", "url_malformada")
     try:
         p = urlsplit(url)
@@ -35,7 +35,7 @@ def url_parts(url):
                 raise
         if re.search(r"%(?![0-9a-fA-F]{2})", url):
             raise ValueError
-        if any(SENSITIVE.search(key) for key, _ in parse_qsl(p.query, max_num_fields=50)):
+        if not signed_query and any(SENSITIVE.search(key) for key, _ in parse_qsl(p.query, max_num_fields=50)):
             raise NetworkError("URL com parâmetro potencialmente confidencial.", "parametro_sensivel")
         if p.fragment and ("=" in p.fragment or "?" in p.fragment):
             raise NetworkError("Fragmento potencialmente confidencial.", "fragmento_sensivel")
@@ -53,6 +53,7 @@ def canonical(url, *, fragments=False):
 
 
 class NetworkPolicy:
+    parts = staticmethod(url_parts)
     def __init__(self, local_origins=()):
         self.local = set()
         for origin in local_origins:
@@ -64,7 +65,7 @@ class NetworkPolicy:
             self.local.add((p.scheme, host, port))
 
     def target(self, url):
-        p, host, port = url_parts(url)
+        p, host, port = self.parts(url)
         allowed = (p.scheme, host, port) in self.local
         if not allowed and ("." not in host and ":" not in host or host.endswith((".localhost", ".local", ".internal"))):
             raise NetworkError("Destino de rede interno bloqueado.", "destino_interno")

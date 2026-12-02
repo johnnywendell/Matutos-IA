@@ -17,6 +17,7 @@ from core.installation import seed, update_json
 from core.interaction import Decision, TurnInteraction
 from core.paths import RuntimePaths
 from voice.audio import Audio
+from voice.settings import VoiceSettings
 from voice.stt import Transcription, Word
 
 try:
@@ -258,6 +259,7 @@ class GuiTest(unittest.TestCase):
         with (patch("interfaces.gui.controller.FasterWhisper") as recognizer,
               patch("core.agent.Agent.interact", new=interact),
               patch("interfaces.gui.controller.listen", side_effect=lambda *a, **kw: listen(*a, **kw, record=record))):
+            recognizer.return_value.path = VoiceSettings.load(self.paths).model_path(self.paths)
             recognizer.return_value.transcribe.return_value = transcription
             answers = iter([None, "Revisado", ""])
             def review(kind, payload):
@@ -772,7 +774,7 @@ class GuiTest(unittest.TestCase):
             browser = web.browser
             browser.policy = web.http.policy = policy
             browser.binaries = Path(os.environ.get("TEST_BROWSER_BINARIES", Path(__file__).resolve().parents[1] / "data/playwright"))
-            browser.enabled, browser.headless, browser.channel = True, True, None
+            browser.native_configured, browser.headless, browser.channel = True, True, None
             provider = WikimediaProvider(web.http)
             get = web.http.get
             with patch.object(web.http, "get", side_effect=lambda _, **options: get(origin + "/api", **options)):
@@ -791,6 +793,26 @@ class GuiTest(unittest.TestCase):
         self.assertTrue(any(path.startswith("/api") for path in requests))
         self.assertIn("/", requests)
         self.assertNotRegex(errors.getvalue(), "no running event loop|Task was destroyed|Falha no encerramento")
+
+    def test_web_admin_publishes_settings_with_diagnostics(self):
+        from core.configuration import Configuration
+
+        _, (_, rows) = self.job("admin_view", ("web", ""))
+        before = rows["Configuração web"]
+        self.assertFalse(before["accept_native_network_risk"])
+        self.assertIn("google", before["sites"])
+        changes = {"enabled": True, "grupo.web_report": False}
+        self.assertEqual(self.job("admin_apply", ("web", changes))[0], "admin_applied")
+        config = Configuration(self.paths)
+        self.assertTrue(config.internet["enabled"])
+        self.assertFalse(config.groups["web_report"])
+        self.assertFalse(config.internet["accept_native_network_risk"])
+        _, (_, report) = self.job("admin_view", ("diagnostics", ""))
+        web = report["capacidades_web"]
+        self.assertEqual(web["perfil_ativo"], "personal")
+        self.assertEqual(web["aceite_rede_nativa"], "pendente")
+        self.assertIn("playwright", web["modulos"])
+        self.assertIn("browser.navigate_public", web["permissoes_por_operacao"])
 
     def test_admin_edit_agents_models_and_manage_memory(self):
         _, (_, agents) = self.job("admin_view", ("agents", ""))

@@ -15,6 +15,7 @@ class RuntimePaths:
     state: Path
     cache: Path
     root: Path = CODE
+    voice_data: Path | None = None
 
     @classmethod
     def select(cls, mode, options=None, *, root=CODE):
@@ -38,7 +39,17 @@ class RuntimePaths:
         if any(a.is_relative_to(b) for key, a in result.items() for other, b in result.items() if key != other
                and not (mode == "development" and {key, other} == {"cache", "data"} and a == b == development["data"])):
             raise ValueError("Use diretórios distintos para configuração, dados, estado e cache.")
-        return cls(mode, **result, root=root)
+        xdg_data = Path(os.environ.get("XDG_DATA_HOME", ""))
+        voice_data = result["data"]
+        if mode == "development" and not getattr(options, "data_dir", None):
+            voice_data = (xdg_data if xdg_data.is_absolute() else defaults["data"]) / APP
+        return cls(mode, **result, root=root, voice_data=voice_data)
+
+    def voice_storage(self, value):
+        path = self.storage(value)
+        if path.is_relative_to(self.data) and not Path(value).expanduser().is_absolute():
+            return (self.voice_data or self.data) / path.relative_to(self.data)
+        return path
 
     @property
     def logs(self):

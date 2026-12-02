@@ -10,11 +10,11 @@ from core.exceptions import AssistenteError
 
 from .audio import FRAME_MS, RATE, Audio, microphone, portaudio, speech_window
 from .errors import failure
+from .matuto_resources import components, runtime, session, verified
 from .wake_features import WakeFeatures
 
 BLOCK_MS = 80
 HISTORY_MS = 1600
-FILES = ("matuto.onnx", "melspectrogram.onnx", "embedding_model.onnx")
 LEADING_WAKE = compile(r"""^[\s"'“‘«¿¡]*matuto(?=$|[\s"'”’»,.:;!?…—–])["'”’»]?[,.:;!?…—–]*\s*""", IGNORECASE)
 
 
@@ -43,29 +43,25 @@ def wake_command(result, audio, config):
 
 def model_available(folder):
     try:
-        return all((folder / name).is_file() and (folder / name).stat().st_size > 0 for name in FILES)
+        return all(verified(path, name) if isinstance(folder, dict) else path.is_file() and path.stat().st_size > 0
+                   for name, path in components(folder).items())
     except OSError:
         return False
 
 
 class Matuto:
     def __init__(self, folder):
-        if not model_available(folder):
-            raise AssistenteError(f"Modelo de ativação local incompleto em {folder}.")
         try:
             import numpy as np
-            import onnxruntime as ort
 
-            options = ort.SessionOptions()
-            options.intra_op_num_threads = options.inter_op_num_threads = 1
-            sessions = [ort.InferenceSession(str(folder / name), options, providers=["CPUExecutionProvider"])
-                        for name in FILES]
-            self.session, mel, embedding = sessions
+            backend = runtime()
+            self.session, mel, embedding = (session(backend, name, path, pinned=isinstance(folder, dict))
+                                            for name, path in components(folder).items())
             frames = self.session.get_inputs()[0].shape[1]
             self.features = WakeFeatures(np, mel, embedding, frames)
             self.np = np
         except Exception as exc:
-            raise failure("Matuto", exc, "Confira os três arquivos ONNX e o ambiente opcional de ativação.") from exc
+            raise failure("Matuto", exc, "Execute assistente voice wake status para identificar o componente.") from exc
 
     def reset(self):
         self.features.reset()

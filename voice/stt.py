@@ -9,6 +9,7 @@ from core.exceptions import AssistenteError
 
 from .audio import Audio, RATE
 from .errors import failure
+from .model_catalog import CATALOG
 
 STT_MODULES = ("numpy", "av", "ctranslate2", "onnxruntime", "faster_whisper")
 MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
@@ -64,6 +65,20 @@ def model_available(path):
 
     return all(present(name) for name in MODEL_FILES) and any(
         present(name) for name in ("vocabulary.txt", "vocabulary.json"))
+
+
+def installation_verified(path, name):
+    _, revision, files = CATALOG[name]
+    try:
+        return ((path / ".verified").read_text().strip() == revision
+                and all((path / file).is_file() and (path / file).stat().st_size == size
+                        for file, (size, _) in files.items()))
+    except (OSError, UnicodeError):
+        return False
+
+
+def usable_model(path, name):
+    return installation_verified(path, name) if (path / ".verified").exists() else model_available(path)
 
 
 def samples_16k(audio):
@@ -122,12 +137,18 @@ class FasterWhisper:
     def __init__(self, config, path):
         self.config, self.path = config, path
         self.model = None
+        self.weights = None
 
     def prepare(self, checkpoint, emit):
         checkpoint()
+        if not usable_model(self.path, self.config.model):
+            self.close()
+            raise AssistenteError(f"Modelo STT local incompleto ({self.config.model}). Confira os pesos na central de voz.")
+        stat = self.path.stat()
+        weights = (stat.st_dev, stat.st_ino)
+        if self.weights != weights:
+            self.close()
         if self.model is None:
-            if not model_available(self.path):
-                raise AssistenteError(f"Modelo STT local incompleto ({self.config.model}). Confira os pesos na central de voz.")
             for component in STT_MODULES:
                 try:
                     backend = import_module(component)
@@ -142,7 +163,7 @@ class FasterWhisper:
                 raise failure("CTranslate2", exc, "Confira os pesos locais, dispositivo e compute type.") from exc
             if not model.model.is_multilingual:
                 raise AssistenteError("A voz exige um modelo Whisper multilíngue.")
-            self.model = model
+            self.model, self.weights = model, weights
             checkpoint()
             emit("voice_model_ready", "model_ready", load_s=monotonic() - start)
         else:
@@ -190,4 +211,4 @@ class FasterWhisper:
                              self.config.model, tuple(segments), state, info.language_probability, warnings, metrics, tuple(words))
 
     def close(self):
-        self.model = None
+        self.model = self.weights = None

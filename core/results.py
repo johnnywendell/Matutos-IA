@@ -2,11 +2,24 @@ import json
 
 from .context import size
 
-IDENTITY = {"id", "url", "titulo", "estado", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida", "ferramenta", "message_id", "role", "content", "arquivo_id"}
+IDENTITY = {"id", "url", "titulo", "estado", "estado_execucao", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida", "ferramenta", "message_id", "role", "content", "arquivo_id"}
 ELEMENT = {"id", "href", "tag", "tipo", "role", "label", "placeholder", "name", "html_id", "form_action", "form_method", "disabled", "editavel"}
 EXACT = {"id", "href", "url", "form_action", "campo", "sha256"}
 DETAIL = {"texto", "trecho", "descricao", "analise", "stdout", "stderr"}
 KEYS = {"fonte", "fontes", "fontes_extraidas", "resultados", "linhas", "elementos", "paginas", "mensagens"}
+
+
+def execution_result(result):
+    if result.get("etapa") == "pagina_parcial":
+        result = {**result, "ok": False, "erro": result.get("erro") or "O navegador retornou uma página parcial."}
+    ok = result.get("ok", True) is True
+    state = result.get("estado_execucao")
+    if not ok:
+        state = result.get("estado") if result.get("estado") in {
+            "autorizacao_pendente", "indisponivel", "proibida", "recusada", "efeito_desconhecido"} else "falha"
+    elif state not in {"solicitada", "iniciada", "concluida"}:
+        state = {"solicitacao_enviada": "solicitada", "processo_iniciado": "iniciada"}.get(result.get("estado"), "concluida")
+    return {**result, "ok": ok, "estado_execucao": state}
 
 
 def decode(content):
@@ -33,10 +46,11 @@ def render(value, budget):
                        for device in value["gpu"]]
         else:
             metrics = {key: val for key, val in value["ram"].items() if not key.startswith(("swap_", "limite_", "uso_cgroup"))}
-        fitted = encode({"categoria": category, category: metrics, "_compactado": True})
+        status = {key: value[key] for key in ("ok", "estado_execucao") if key in value}
+        fitted = encode({**status, "categoria": category, category: metrics, "_compactado": True})
         if size(fitted) <= budget:
             return fitted
-        omitted = {"categoria": category, "_compactado": True, "dados_omitidos": True}
+        omitted = {**status, "categoria": category, "_compactado": True, "dados_omitidos": True}
         if category == "gpu":
             for count in range(len(metrics) - 1, 0, -1):
                 candidate = {**omitted, "gpu": metrics[:count], "gpus_omitidas": len(metrics) - count}
@@ -83,7 +97,7 @@ def render(value, budget):
         compact["elementos_omitidos"] = True
     if "analise" in value and budget >= 80:
         compact["analise"] = str(value["analise"])[:max(5, (budget - 65) // 4)] + "…"
-    for key in ("id", "estado", "janela_verificada"):
+    for key in ("id", "estado_execucao", "estado", "janela_verificada"):
         if key in value:
             compact[key] = value[key]
     if "erro" in value:

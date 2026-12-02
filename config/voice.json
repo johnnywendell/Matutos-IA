@@ -13,13 +13,13 @@
   "threads": 6,
   "review_transcription": true,
   "wake": {
-    "model": "models/wake/matuto-0.3.0",
+    "model": "matuto",
     "threshold": 0.975,
     "consecutive": 3,
     "start_timeout_s": 5,
     "max_duration_s": 30,
     "end_silence_ms": 900,
-    "enabled": true,
+    "enabled": false,
     "activation_sound": true,
     "capture_sound": true,
     "auto_submit": true

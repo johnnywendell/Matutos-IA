@@ -1,9 +1,0 @@
-{
-  "seed": 20261202,
-  "model_version": "0.2.0",
-  "positive_bases": 300,
-  "negative_bases": 300,
-  "augmentations": 2,
-  "feature_frames": 16,
-  "cooldown_s": 1.0
-}

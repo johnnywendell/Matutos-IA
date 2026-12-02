@@ -10,7 +10,7 @@
     "inspect_page": "allow",
     "interact": "allow",
     "navigate_public": "allow",
-    "submit_form": "ask"
+    "submit_form": "allow"
   },
   "desktop": {
     "open_application": "allow",
@@ -45,7 +45,7 @@
     "update": "ask"
   },
   "reports": {
-    "export": "ask"
+    "export": "allow"
   },
   "system": {
     "read_information": "allow",

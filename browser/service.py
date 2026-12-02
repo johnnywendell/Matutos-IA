@@ -29,11 +29,16 @@ class BrowserService:
         self.engine, self.channel, self.headless = engine, channel, headless
         self.binaries, self.timeout = binaries, timeout
         self.viewport, self.locale = viewport or {"width": 1440, "height": 900}, locale
-        self.enabled = accept_native_network_risk
+        self.native_configured = accept_native_network_risk
+        self.native_session = False
         self.driver = self.browser = self.context = self.current = self.profile = None
         self.tabs, self.pages = {}, {}
         self.serial = self.navigation_epoch = 0
         self.elements = ElementRegistry()
+
+    @property
+    def enabled(self):
+        return self.native_configured or self.native_session
 
     def start(self):
         if not self.enabled:
@@ -81,6 +86,7 @@ class BrowserService:
 
     def _closed(self):
         self.context = self.current = None
+        self.native_session = False
         self.tabs.clear()
         self.pages.clear()
         self.elements.invalidate()

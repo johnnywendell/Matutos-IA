@@ -25,9 +25,11 @@ class Prompt(QDialog):
         layout = QVBoxLayout(self)
         buttons = QDialogButtonBox()
         if kind == "permission":
-            layout.addWidget(label("Confira os argumentos efetivos. A autorização vale para esta solicitação."))
-            self.setWindowTitle("Autorizar ferramenta")
             prompt, description = content
+            native = prompt.operation == "browser.native_network"
+            layout.addWidget(label("O aceite temporário vale até fechar o navegador interno."
+                                   if native else "Confira os argumentos efetivos. A autorização vale para esta solicitação."))
+            self.setWindowTitle("Autorizar rede nativa" if native else "Autorizar ferramenta")
             layout.addWidget(label(description))
             editor = QPlainTextEdit(details({"ferramenta": prompt.tool_id, "operação": prompt.operation,
                                             "risco": prompt.risk, "sessão": prompt.session_id or "temporária",
@@ -105,7 +107,11 @@ class Settings(QDialog):
         self.form.addRow(self.buttons)
 
 
-def voice_settings(parent, config, installed, inputs, error):
+def voice_settings(parent, config, paths, inputs, error):
+    from voice.models import inspect
+    from voice.settings import MODELS
+    from .voice_models import ModelManager
+
     form = Settings(parent, "Voz")
     form.form.addRow(label("A gravação começa por ação explícita. Confira a transcrição antes de enviar."))
     if error or not inputs:
@@ -114,11 +120,31 @@ def voice_settings(parent, config, installed, inputs, error):
     if config.device not in [value for _, value in devices]:
         devices.append((f"Configurado · {config.device}", config.device))
     device = form.combo("Entrada", devices, config.device)
-    model = form.combo("Modelo", [(name if ready else f"{name} · ausente", name)
-                                for name, ready in installed.items()], config.model)
-    for index in range(model.count()):
-        if not installed[model.itemData(index)] and model.itemData(index) != config.model:
-            model.model().item(index).setEnabled(False)
+    model = form.combo("Modelo", [], config.model)
+    touched = False
+
+    def refresh_models(selected):
+        model.clear()
+        for name in MODELS:
+            entry = inspect(paths, name)
+            model.addItem(f'{name} · {entry["estado"]}', name)
+            model.model().item(model.count() - 1).setEnabled(entry["disponivel_localmente"] or name == config.model)
+        index = model.findData(selected)
+        model.setCurrentIndex(index if model.model().item(index).isEnabled() else model.findData(config.model))
+
+    def manage_models():
+        nonlocal touched
+        manager = ModelManager(form, paths, config, model.currentData())
+        manager.exec()
+        touched |= manager.touched
+        refresh_models(model.currentData())
+        manager.deleteLater()
+
+    refresh_models(config.model)
+    manage = QPushButton("Gerenciar modelos Whisper…")
+    manage.setAutoDefault(False)
+    manage.clicked.connect(manage_models)
+    form.form.addRow(manage)
     language = form.combo("Idioma", [("Português", "pt"), ("Inglês", "en"), ("Automático", "auto"),
                                      ("Multilíngue", "multilingual")], config.language)
     threads = form.number("Threads de CPU", config.threads, 1, 64)
@@ -137,13 +163,16 @@ def voice_settings(parent, config, installed, inputs, error):
     if form.exec():
         return {"device": device.currentData(), "model": model.currentData(), "language": language.currentData(),
                 "threads": threads.value(), "review_transcription": review.isChecked(), "execution": execution.currentData(),
-                "compute_type": compute.currentData(), "persist": persist.isChecked(), **{key: field.value() for key, field in numbers.items()}}
-    return None
+                "compute_type": compute.currentData(), "persist": persist.isChecked(),
+                **{key: field.value() for key, field in numbers.items()}}, touched
+    return None, touched
 
 
-def wake_settings(parent, config, persistent):
+def wake_settings(parent, config, persistent, report):
     form = Settings(parent, "Ativação por voz")
-    form.form.addRow(label("Matuto · experimental · processamento local em CPU"))
+    form.form.addRow(label(f'Matuto {report["versao_oficial"]} · palavra oficial · processamento local em CPU'))
+    form.form.addRow(label("Detector carregável em CPU." if report["disponivel"] else
+                           "Confira os componentes na central de ativação e use Preparar ou reparar extratores."))
     model = QLineEdit(config.model)
     browse = QPushButton("Escolher…")
 
@@ -156,7 +185,7 @@ def wake_settings(parent, config, persistent):
     row = QHBoxLayout()
     row.addWidget(model, 1)
     row.addWidget(browse)
-    form.form.addRow("Diretório do modelo", row)
+    form.form.addRow("Detector (matuto ou pasta personalizada)", row)
     threshold = QDoubleSpinBox()
     threshold.setDecimals(3)
     threshold.setRange(0.001, 1.0)

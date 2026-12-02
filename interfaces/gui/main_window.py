@@ -234,7 +234,8 @@ class MainWindow(QMainWindow):
         persistent = ready and not self.snapshot["temporary"]
         self.rename.setEnabled(persistent and bool(self.snapshot["active"]))
         self.search.setEnabled(persistent)
-        cancellable = busy and self.controller.active[1] in ("send", "voice", "wake", "voice_test", "memory_action", "delete_session", "admin_view")
+        cancellable = busy and self.controller.active[1] in ("send", "voice", "wake", "voice_test", "wake_prepare",
+                                                             "memory_action", "delete_session", "admin_view")
         self.wake_toggle.setEnabled(not busy and self.controller.wake["state"] != "pausing")
         self.cancel_button.setVisible(busy)
         self.cancel_button.setEnabled(cancellable)
@@ -421,6 +422,9 @@ class MainWindow(QMainWindow):
             self.apply_preferences(payload)
         elif kind == "notice":
             self.status(payload)
+        elif kind == "wake_prepare":
+            self.management.status.setText(payload)
+            self.status(payload)
         elif kind == "session_metadata":
             self.render(payload)
         elif kind == "catalog_invalidated" and payload not in self.management.pending:
@@ -436,11 +440,11 @@ class MainWindow(QMainWindow):
         started = self.pending_tool if self.pending_tool and self.pending_tool["tool_id"] == identity else {}
         self.pending_tool = None
         result = event["result"]
-        state = result.get("estado")
-        if not isinstance(state, str) or not state:
-            state = "falha" if event["ok"] is False else "resultado recebido"
-        state = {"denied": "autorização recusada", "interrupted": "chamada não iniciada",
-                 "unknown": "efeito desconhecido"}.get(state, state.replace("_", " "))
+        state = result["estado_execucao"]
+        state = {"solicitada": "solicitação encaminhada", "iniciada": "iniciada", "concluida": "concluída",
+                 "autorizacao_pendente": "aguardando autorização", "indisponivel": "indisponível",
+                 "recusada": "autorização recusada", "proibida": "operação proibida",
+                 "efeito_desconhecido": "efeito desconhecido"}.get(state, state)
         self.chat.append_entry(f"{tool_title(identity)} · {state}", card={**started, **event})
 
     def finished(self, kind, value):
@@ -477,7 +481,7 @@ class MainWindow(QMainWindow):
             self.management.status.setText(notice)
             self.management.controls()
             self.status(notice)
-            if self.management.page == page and page not in ("agents", "models", "general"):
+            if self.management.page == page and page not in ("agents", "models", "general", "web"):
                 self.management.refresh()
             elif self.after_apply is not None:
                 self.continue_navigation()
@@ -500,9 +504,11 @@ class MainWindow(QMainWindow):
                 self.management.status.setText("Alterações pendentes. Use Aplicar para ativá-las.")
                 self.management.controls()
         elif kind == "voice_settings":
-            changes = voice_settings(self, *value)
+            changes, touched = voice_settings(self, *value)
             if changes:
                 self.submit("save_voice", changes)
+            elif touched:
+                self.submit("voice_models_updated")
         elif kind == "preferences":
             self.apply_preferences(value)
             self.status("Preferências salvas")

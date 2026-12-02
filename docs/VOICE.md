@@ -1,13 +1,13 @@
 # Voz local no Harness
 
-A mesma sessão aceita texto digitado e fala transcrita. O botão Microfone da GUI e `/voice listen` no terminal iniciam a captura manual. A GUI também oferece a ativação experimental opcional com Matuto.
+A mesma sessão aceita texto digitado e fala transcrita. O botão Microfone da GUI e `/voice listen` no terminal iniciam a captura manual. **Matuto** é a palavra oficial de ativação da GUI.
 
 ## Instalação e modelos
 
 No ambiente virtual dedicado à instalação, instale o wheel padrão.
 
 ```sh
-python -m pip install "dist/assistente_ia-0.8.0-py3-none-any.whl[voice]"
+python -m pip install "dist/assistente_ia-0.8.1-py3-none-any.whl[voice]"
 assistente setup --configure-voice
 assistente doctor
 assistente voice status
@@ -15,17 +15,30 @@ assistente voice status
 
 No checkout, instale com `.venv/bin/python -m pip install ".[voice]"`. PortAudio precisa estar disponível como biblioteca compartilhada do Linux. O backend de captura usa as entradas publicadas pelo PortAudio. O sistema de áudio, o ambiente gráfico e a marca da GPU ficam a critério do operador.
 
-Obtenha os modelos somente após concordar com o download. Os cinco modelos do catálogo são conversões multilíngues CTranslate2 sob licença MIT. Instale `config.json`, `model.bin`, `tokenizer.json`, o arquivo `vocabulary.txt` ou `vocabulary.json` da origem e `preprocessor_config.json` quando publicado. A captura e a transcrição leem apenas os arquivos locais.
+Na central **Voz**, abra **Configurar voz → Gerenciar modelos Whisper**. Escolha um modelo e confirme **Baixar**. O diálogo mostra os bytes transferidos, a verificação e a carga. Você pode cancelar durante a transferência. Se o backend já estiver carregando os pesos, o cancelamento é aplicado ao fim dessa etapa. Depois de fechar o gerenciador, selecione o modelo no mesmo diálogo de configurações. A próxima captura usa a seleção aplicada.
+
+As cinco conversões multilíngues CTranslate2 do catálogo declaram licença MIT. O gerenciador baixa revisões fixas do Hugging Face Hub e verifica tamanho, integridade e carga antes de publicar os arquivos no diretório local. As revisões incluem `config.json`, `model.bin`, `tokenizer.json`, o vocabulário e `preprocessor_config.json` quando publicado. A captura e a transcrição usam arquivos locais.
 
 | Modelo | Tamanho estimado | Subdiretório de `models/stt/` | Origem |
 | --- | ---: | --- | --- |
-| Base | 148 MB | `faster-whisper-base` | [Systran Base](https://huggingface.co/Systran/faster-whisper-base/tree/main) |
-| Small | 486 MB | `faster-whisper-small` | [Systran Small](https://huggingface.co/Systran/faster-whisper-small/tree/main) |
+| Base | 148 MB | `faster-whisper-base` | [Systran Base](https://huggingface.co/Systran/faster-whisper-base/tree/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66) |
+| Small | 486 MB | `faster-whisper-small` | [Systran Small](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120) |
 | Medium | 1.531 MB | `faster-whisper-medium` | [Systran Medium](https://huggingface.co/Systran/faster-whisper-medium/tree/08e178d48790749d25932bbc082711ddcfdfbc4f) |
 | Large-v3 Turbo | 1.622 MB | `faster-whisper-large-v3-turbo` | [Dropbox Dash Turbo](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/tree/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf) |
 | Large-v3 | 3.091 MB | `faster-whisper-large-v3` | [Systran Large-v3](https://huggingface.co/Systran/faster-whisper-large-v3/tree/edaa852ec7e145841d8ffdb056a99866b5f0a478) |
 
-O diretório fica em `data/models/stt/` no checkout e em `${XDG_DATA_HOME:-$HOME/.local/share}/assistente-ia/models/stt/` na instalação. `voice status` exibe o caminho efetivo. Use um único `--data-dir` dedicado se quiser compartilhar a árvore entre execuções com a mesma base de dados. Pesos ficam fora do backup. O reconhecedor exige o diretório local completo e carrega o tokenizador local para evitar a busca remota de arquivos.
+O diretório padrão é `${XDG_DATA_HOME:-$HOME/.local/share}/assistente-ia/models/stt/` em ambos os modos. `--data-dir` substitui a raiz. `voice status` e `voice models` exibem o caminho efetivo. Os pesos persistem entre checkouts e ficam fora do backup do Harness.
+
+```sh
+assistente voice models
+assistente voice model download base
+assistente voice model verify base
+assistente voice model repair base
+assistente voice model remove base
+assistente voice model import base /caminho/para/faster-whisper-base
+```
+
+`download` reaproveita uma revisão íntegra do cache do Hub, inclusive `HF_HUB_CACHE` e `HF_HOME` quando configurados. Também reaproveita arquivos da antiga pasta `data/models/stt/` do checkout atual. Para outro checkout, use `import` com o diretório que contém os arquivos do modelo. Ambos preservam a origem e usam links físicos quando possível. Em sistemas de arquivos distintos, copiam os pesos. `repair` baixa os arquivos oficiais novamente e conserva a instalação anterior até concluir a validação. Se a transferência falhar ou for cancelada, execute o comando novamente para reiniciá-la.
 
 ## Captura e reconhecimento
 
@@ -59,7 +72,7 @@ venv/bin/python main.py voice model select large-v3-turbo
 venv/bin/python main.py voice transcribe fala.wav --model medium
 ```
 
-`voice models` distingue catálogo, diretório instalado, arquivos locais presentes, seleção e carga em memória. A presença dos arquivos é uma verificação estrutural. O carregamento confirma a compatibilidade. `voice model select` altera somente o campo `model` usando o backup e a validação de configuração. Na conversa, `/voice models`, `/voice status` e `/voice model NOME` exibem e alteram a seleção da sessão. `/voice model default` retoma a preferência do arquivo. A troca libera o modelo anterior e a próxima captura carrega o escolhido.
+`voice models` distingue catálogo, arquivos locais, instalação verificada, seleção e carga em memória. Modelos manuais preservados de versões anteriores aparecem como arquivos locais a verificar. `verify` compara os arquivos com a revisão oficial e testa o carregamento. `voice model select` altera somente o campo `model` usando o backup e a validação de configuração. Na conversa, `/voice models`, `/voice status` e `/voice model NOME` exibem e alteram a seleção da sessão. `/voice model default` retoma a preferência do arquivo. A troca libera o modelo anterior e a próxima captura carrega o escolhido.
 
 Campos opcionais de `voice.json` que podem ser mesclados à configuração atual:
 
@@ -133,15 +146,25 @@ O PortAudio enumerou entradas e o dispositivo padrão ALSA no host. No sandbox, 
 
 Veja o [relatório de validação do MVP 0.6.1](MVP_0.6.1.md).
 
-## Ativação experimental com Matuto
+## Ativação com Matuto
 
-O Matuto 0.3.0 fica desabilitado por padrão. A página **Ativação por voz** da central permite editar os ajustes, aplicar à execução atual ou salvar em `voice.json`. O botão **Pausar Matuto** fecha o microfone em espera e mantém o modelo carregado. O operador pode retomar pelo mesmo botão. A CLI consulta os mesmos ajustes em `voice status` ou `/voice status` e oferece captura manual com `/voice listen`.
+O Matuto 0.3.0 usa o classificador incluído no Harness. A escuta contínua fica desabilitada por padrão. Na página **Ativação por voz**, prepare os extratores e abra **Configurar ativação** para habilitar, aplicar à execução atual ou salvar em `voice.json`. O botão **Pausar Matuto** fecha o microfone em espera e mantém o modelo carregado. O operador pode retomar pelo mesmo botão. A CLI consulta o detector com `voice wake status` e oferece captura manual com `/voice listen`.
 
 ### Preparação local
 
 O extra `voice` instala NumPy, ONNX Runtime e o restante da pilha de voz. A distribuição usa diretamente o runtime ONNX em CPU e dispensa o ambiente de treinamento do piloto. Inicie a GUI com `.venv/bin/assistente --gui` após instalar o extra `full`.
 
-O diretório padrão, relativo aos dados XDG do Harness, é `models/wake/matuto-0.3.0`. Para habilitar o recurso, coloque no diretório apenas cópias que o operador está autorizado a usar, com os nomes `matuto.onnx`, `melspectrogram.onnx` e `embedding_model.onnx`. Também é possível escolher o diretório pela central. O classificador treinado e os extratores ficam fora do pacote. A licença dos extratores exportados permanece em discussão e a autorização para os pesos do classificador deve ser confirmada com o titular. Quando não houver cópias autorizadas, use a captura manual com pesos STT autorizados. Confira o estado em `.venv/bin/assistente voice status`. [Discussão de licença dos extratores](https://github.com/dscripka/openWakeWord/issues/357)
+`matuto.onnx` é o classificador próprio de 295.649 bytes distribuído com o wheel e o sdist, com a autorização do mantenedor. O Harness o carrega como recurso do pacote, sem depender do diretório atual. A procedência e os créditos acompanham o binário em [MATUTO.md](../voice/resources/MATUTO.md).
+
+`melspectrogram.onnx` prepara as características de áudio e `embedding_model.onnx` gera embeddings. A preparação obtém até 2.414.536 bytes diretamente da release v0.5.1. O openWakeWord documenta esses downloads, mas os termos específicos de redistribuição e uso comercial dos ONNX permanecem em discussão. A licença Apache-2.0 do modelo Google de origem do embedding não resolve os termos da exportação. Confirme apenas para uma finalidade cujo uso seja permitido. Os extratores ficam fora do Git, do wheel e do sdist. [Release oficial](https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1) · [Discussão de licença dos extratores](https://github.com/dscripka/openWakeWord/issues/357)
+
+```sh
+assistente voice wake status
+assistente voice wake prepare
+assistente doctor --details
+```
+
+O diretório padrão dos extratores é `${XDG_DATA_HOME:-$HOME/.local/share}/assistente-ia/models/wake/matuto-0.3.0/`. **Preparar ou reparar extratores** usa a mesma verificação da CLI e obtém somente os arquivos ausentes ou divergentes. A reinstalação do Harness preserva esses arquivos. A escolha `matuto` seleciona o detector oficial, inclusive se a configuração antiga contiver `models/wake/matuto-0.3.0`. Instalações com um diretório personalizado continuam podendo usá-lo. Quando faltarem extratores com uso autorizado, a captura manual com Whisper permanece disponível.
 
 A configuração padrão usa limiar **0,975**, **três blocos consecutivos de 80 ms**, 5 s de espera por fala depois da confirmação, 900 ms de silêncio para encerrar e 30 s de duração máxima da captura do comando. A GUI mantém uma janela de até 1,6 s de áudio anterior à confirmação e usa o mesmo stream para coletar o comando. Durante outros turnos e aprovações o detector fica suspenso. Os três modelos ONNX da ativação executam em CPU. O STT continua usando o dispositivo configurado na página **Voz**.
 
@@ -151,7 +174,7 @@ A indicação visual muda no momento da ativação. Os dois sinais opcionais tê
 
 ### Aceitação física no Manjaro
 
-1. Inicie a GUI no ambiente acima, abra **Ativação por voz**, selecione o modelo e habilite-o para a execução atual. Confirme **Aguardando Matuto** e a entrada ativa no indicador do sistema.
+1. Inicie a GUI, selecione um Whisper instalado em **Voz** e abra **Ativação por voz**. Use **Preparar ou reparar extratores** se necessário. Confira os três componentes carregáveis em CPU. Em **Configurar ativação**, habilite Matuto e aplique. Confirme **Aguardando Matuto** e a entrada ativa no indicador do sistema.
 2. Diga em sequência rápida “Matuto diga a palavra Matuto”. Confira que “diga” chegou inteira, que a ocorrência dentro do comando permanece e que há uma única mensagem. Repita com uma pausa curta e outra de cerca de 2 s.
 3. Diga apenas “Matuto”, aguarde o retorno à espera e confirme ausência de mensagem. Repita com ruído e palavras semelhantes sem comando. Registre separadamente falsos disparos do detector e mensagens indevidas durante uma sessão mais longa.
 4. Use **Microfone** enquanto o detector aguarda e confirme que a transcrição fica para edição e envio manual. Peça por voz uma operação sabidamente configurada para pedir autorização e recuse no diálogo. Verifique que a operação não foi executada.

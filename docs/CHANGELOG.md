@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+- Corrige a descoberta das capacidades web, o aceite de rede nativa com retomada da chamada e os estados de execução apresentados ao agente. A central e o doctor mostram o perfil, as dependências e as autorizações efetivas. [RELEASE-FIX-003](RELEASE-FIX-003.md)
+
+- Usa o XDG Data Home para os modelos de voz em instalações e checkouts de desenvolvimento.
+- Adiciona gerenciamento supervisionado dos cinco modelos Whisper na central de voz e na CLI, com reaproveitamento de cache, verificação de integridade e carga local. A GUI mostra progresso e permite cancelar sem bloquear a janela.
+- Inclui o classificador original Matuto 0.3.0 como detector oficial e preserva a escuta desabilitada por padrão. Adiciona preparação local dos extratores openWakeWord v0.5.1 mediante confirmação e verificação de SHA-256, com diagnóstico ONNX por componente.
+
 ## 0.8.0
 
 - Consolidação RELEASE-001. Define os extras Python, separa a instalação mínima e completa e mantém CLI e GUI disponíveis para configurar e diagnosticar a instalação sem um modelo de conversa.

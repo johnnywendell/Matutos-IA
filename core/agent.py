@@ -13,7 +13,7 @@ from .inference import ChatResponse, Model, Provider
 from .permissions import Permissions, Policy
 from .interaction import CURRENT_INTERACTION, InteractionRequest, InteractionResponse, TurnInteraction, claim_request
 from .privacy import SECRET, scrub
-from .results import decode, render
+from .results import decode, execution_result, render
 from .logger import TEMPORARY_TURN
 from .tool_registry import ToolRegistry
 
@@ -71,7 +71,7 @@ class Agent:
                     sources = self.selection.web.sources
                     references = tuple(deepcopy(scrub(sources.items[key])) for key in sorted(sources.used))
                 attachments = tuple({"tool_id": entry["tool_id"], "file": entry["result"]["arquivo"]}
-                                    for entry in turn.results if isinstance(entry["result"].get("arquivo"), str))
+                                    for entry in turn.results if entry["result"].get("ok") is True and isinstance(entry["result"].get("arquivo"), str))
             except KeyboardInterrupt:
                 state = "cancelled"
                 cancellation = ("external_effect_unknown" if turn.running_tool else
@@ -286,12 +286,19 @@ class Agent:
                         content = verified
                     if not planned and self.selection and self.selection.document_task:
                         for result in results.values():
-                            if result.get("estado") == "texto_extraido" and result.get("arquivo_id"):
+                            if result.get("ok") is True and result.get("estado") == "texto_extraido" and result.get("arquivo_id"):
                                 verified_text = "\n".join(page["texto"].strip() for page in result["paginas"] if page.get("texto"))[:600]
                                 if verified_text and verified_text not in content:
                                     content += "\n\nTrecho extraído do PDF:\n" + verified_text
                     if not planned and self.selection and self.selection.web.used:
                         content = self.selection.web.sources.verify(content)
+                    all_failed = bool(results) and all(result.get("ok") is False for result in results.values())
+                    if all_failed and not planned:
+                        last = next(reversed(results.values()))
+                        content = last.get("erro") or "A ferramenta retornou uma falha."
+                    if results and all(result.get("janela_verificada") is False and result.get("ok") is True
+                                       for result in results.values()):
+                        content = " ".join(dict.fromkeys(result.get("status") or "Solicitação de abertura enviada." for result in results.values()))
                     active.append({**{key: value for key, value in message.items() if key != "thinking"}, "content": content})
                     incomplete = planned and (operational.pending or operational.errors)
                     if not planned and self.selection and self.selection.browser_task:
@@ -299,6 +306,7 @@ class Agent:
                         incomplete = required and required not in self.selection.browser_evidence
                     if not planned and self.selection and self.selection.document_task and results:
                         incomplete = next(reversed(results.values())).get("ok") is False
+                    incomplete = incomplete or all_failed
                     if turn and incomplete:
                         turn.final_state = "failed"
                     if journal:
@@ -331,11 +339,15 @@ class Agent:
                         return decision
 
                     tool_start = monotonic()
-                    result = ({"ok": False, "erro": "Operação interrompida após recusa ou efeito desconhecido."} if browser_stop_reason else
+                    result = ({"ok": False, "estado_execucao": "falha", "erro": "Operação interrompida após recusa ou efeito desconhecido."} if browser_stop_reason else
                               self._execute(name, function["arguments"], seen, before_run if journal else None, allowed))
-                    if (not browser_stop_reason and self.selection and (self.selection.browser_task or self.selection.document_task) and result.get("ok") is False
-                            and result.get("estado") in {"recusada", "proibida", "efeito_desconhecido"}):
-                        browser_stop_reason = result["erro"]
+                    if not browser_stop_reason and self.selection and result.get("ok") is False:
+                        state = result.get("estado_execucao")
+                        if ((self.selection.browser_task or self.selection.document_task)
+                                and state in {"recusada", "proibida", "efeito_desconhecido"}
+                                or self.selection.browser_task and name in {"navegador", "interagir_pagina", "pesquisar_no_site"}
+                                and state in {"autorizacao_pendente", "indisponivel"}):
+                            browser_stop_reason = result.get("erro") or "Operação sem sucesso."
                     if journal:
                         journal.result(index, result, monotonic() - tool_start)
                     if self.selection and name in {"consultar_memorias", "pesquisar_historico", "executar_comando", "obter_informacoes_sistema"} and result.get("ok") is not False:
@@ -433,4 +445,4 @@ class Agent:
                 result["recuperacao"] = "reinspecionar"
         except (ValueError, TypeError, RecursionError):
             result = {"ok": False, "erro": "Resultado não pôde ser serializado."}
-        return result
+        return execution_result(result)

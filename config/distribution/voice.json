@@ -18,7 +18,7 @@
   "stt_vad": "off",
   "wake": {
     "enabled": false,
-    "model": "models/wake/matuto-0.3.0",
+    "model": "matuto",
     "threshold": 0.975,
     "consecutive": 3,
     "end_silence_ms": 900,

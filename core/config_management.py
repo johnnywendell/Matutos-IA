@@ -71,3 +71,25 @@ def set_tool_flags(current, changes, registry):
             disabled.add(name)
     current["disabled_tools"] = sorted(disabled)
     return current
+
+WEB_FIELDS = ("enabled", "providers", "region", "browser_engine", "browser_channel", "headless",
+              "browser_binaries", "browser_locale", "browser_viewport", "browser_timeout", "persistent_profiles",
+              "accept_native_network_risk")
+WEB_GROUPS = ("browser", "documents", "vision", "web_discovery", "web_read", "web_report", "web_search")
+
+
+def set_web_settings(documents, changes):
+    if set(changes) - (set(WEB_FIELDS) | {"sites"} | {f"grupo.{group}" for group in WEB_GROUPS}):
+        raise ValueError("Opção de administração web desconhecida.")
+    internet = documents["internet"]
+    tools = documents["tools"]
+    for key, value in changes.items():
+        if key == "sites":
+            if not isinstance(value, dict):
+                raise ValueError("O catálogo de sites deve ser um objeto JSON.")
+            documents["sites"] = value
+        elif key.startswith("grupo."):
+            tools.setdefault("groups", {})[key.removeprefix("grupo.")] = value
+        else:
+            internet[key] = value
+    return documents

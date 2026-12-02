@@ -1,6 +1,6 @@
 # Instalação no Linux
 
-O MVP 0.8.0 é experimental. O Harness pode abrir a CLI e, com o extra gráfico, a GUI sem um modelo selecionado. A conversa precisa de um servidor de inferência e de um modelo previamente disponível nesse servidor.
+O MVP 0.8.1 é experimental. O Harness pode abrir a CLI e, com o extra gráfico, a GUI sem um modelo selecionado. A conversa precisa de um servidor de inferência e de um modelo previamente disponível nesse servidor.
 
 ## 1. Prepare o sistema
 
@@ -34,14 +34,14 @@ Execute o setup inicial em um diretório de configuração novo. Rode `.venv/bin
 
 ### Chromium opcional
 
-O extra `browser` instala a biblioteca Python e o driver Playwright. Se usar o Chromium gerenciado, instale o binário no mesmo cache que o Harness. A linha abaixo usa o caminho XDG padrão. Se você configurou outro cache ou `browser_binaries`, consulte `doctor` e use o caminho efetivo. Primeiro use `--dry-run` para conferir os destinos.
+O extra `browser`, incluído em `.[full]`, instala a biblioteca Python e o driver Playwright. O setup mantém a instalação do binário como etapa explícita do operador. Se usar o Chromium gerenciado, instale o binário no mesmo cache que o Harness. A linha abaixo usa o caminho XDG padrão. Se você configurou outro cache ou `browser_binaries`, consulte `doctor` e use o caminho efetivo. Primeiro use `--dry-run` para conferir os destinos.
 
 ```sh
 PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/assistente-ia/playwright" .venv/bin/python -m playwright install --dry-run chromium
 PLAYWRIGHT_BROWSERS_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/assistente-ia/playwright" .venv/bin/python -m playwright install chromium
 ```
 
-Se as bibliotecas de sistema estiverem faltando, consulte a lista de sistemas suportados pelo Playwright. Em Debian ou Ubuntu suportado, o administrador pode usar `.venv/bin/python -m playwright install-deps chromium` sob seu controle. Em Arch/Manjaro e Fedora, use o gerenciador local e os diagnósticos do Playwright. Escolha Chromium no `setup` interativo para revisar o aceite de rede nativa. A leitura HTTP do Harness tem política própria e pode ser usada separadamente. [Instalação de navegadores Playwright](https://playwright.dev/python/docs/browsers)
+Se as bibliotecas de sistema estiverem faltando, consulte a lista de sistemas suportados pelo Playwright. Em Debian ou Ubuntu suportado, o administrador pode usar `.venv/bin/python -m playwright install-deps chromium` sob seu controle. Em Arch/Manjaro e Fedora, use o gerenciador local e os diagnósticos do Playwright. Escolha Chromium no `setup` interativo ou na central para configurar o canal gerenciado. Revise o aceite persistente ou conceda o aceite temporário ao iniciar. [Configuração das capacidades web após instalação limpa](RELEASE-FIX-003.md#operação-após-instalação-limpa) A leitura HTTP do Harness tem política própria e pode ser usada separadamente. [Instalação de navegadores Playwright](https://playwright.dev/python/docs/browsers)
 
 ## 3. Prepare o provedor por fora do Harness
 
@@ -78,15 +78,34 @@ O console instalado funciona a partir de qualquer diretório usando o caminho ab
 | Área | Modo instalado | Desenvolvimento explícito |
 | --- | --- | --- |
 | Configuração | `${XDG_CONFIG_HOME:-~/.config}/assistente-ia` | `config/` |
-| Dados, sessões e pesos locais | `${XDG_DATA_HOME:-~/.local/share}/assistente-ia` | `data/` |
+| Dados e sessões | `${XDG_DATA_HOME:-~/.local/share}/assistente-ia` | `data/` |
+| Modelos de voz | `${XDG_DATA_HOME:-~/.local/share}/assistente-ia/models/` | Mesmo diretório XDG |
 | Estado, logs e backups de configuração | `${XDG_STATE_HOME:-~/.local/state}/assistente-ia` | `logs/` |
 | Cache e binários Playwright | `${XDG_CACHE_HOME:-~/.cache}/assistente-ia` | `data/` |
 
 As opções `--config-dir`, `--data-dir`, `--state-dir` e `--cache-dir` aceitam caminhos absolutos dedicados. Use diretórios próprios, graváveis, fora de links simbólicos para áreas do runtime. Os diretórios de execução são criados conforme a necessidade. Os templates da instalação ficam em `config/distribution/` no código-fonte e no pacote `assistente_defaults` no wheel. A instalação via pip não sobrescreve JSONs do operador.
 
-### Áudio e modelos externos
+### Instale os pesos de voz
 
-`.venv/bin/assistente voice status` verifica o PortAudio, entradas, runtime ONNX e arquivos do Whisper e do Matuto. O extra `voice` instala bibliotecas Python. Os modelos de conversa ficam no provedor. Os pesos de transcrição e de detecção precisam vir de fonte autorizada e ficam nos dados do usuário, fora do venv. Para instalar pesos, testar um WAV e habilitar Matuto, consulte o [guia de voz](VOICE.md).
+O extra `full` inclui as bibliotecas do extra `voice`. Para transcrever, obtenha um modelo Whisper separadamente. Na GUI, abra **Voz → Configurar voz → Gerenciar modelos Whisper**, escolha `base` e confirme **Baixar**. Depois da verificação, feche o gerenciador, selecione o modelo no campo **Modelo** e aplique. Marque **Salvar para próximas execuções** para manter a seleção.
+
+```sh
+.venv/bin/assistente voice models
+.venv/bin/assistente voice model download base
+.venv/bin/assistente voice model verify base
+.venv/bin/assistente voice model select base
+.venv/bin/assistente voice transcribe fala.wav
+```
+
+`voice model repair NOME` baixa novamente os arquivos oficiais e `voice model remove NOME` remove a cópia local mediante confirmação. Na CLI, `Ctrl+C` cancela a transferência. `voice status` mostra o caminho efetivo e o estado dos pesos e bibliotecas. `doctor --details` também testa a carga local quando os arquivos estão disponíveis.
+
+Os pesos persistem no XDG Data Home após atualizar ou remover o checkout, o wheel ou o venv. Para usar outro local, coloque `--data-dir` antes do subcomando e mantenha o mesmo caminho persistente em todas as execuções. Modelos de conversa, como Qwen e Llama, continuam sob gestão do provedor.
+
+### Prepare a palavra oficial Matuto
+
+O pacote inclui o classificador Matuto 0.3.0. O extra `full` prepara ONNX Runtime e as bibliotecas de captura. Na primeira instalação, obtenha os dois extratores da release oficial openWakeWord v0.5.1 com **Ativação por voz → Preparar ou reparar extratores**. Pela CLI, use `.venv/bin/assistente voice wake prepare` ou aceite a oferta de `.venv/bin/assistente setup --configure-voice`. A operação pede confirmação com fonte, tamanho e condições de uso. O setup não interativo informa o comando e mantém a instalação offline.
+
+Os extratores íntegros são reaproveitados a partir de `${XDG_DATA_HOME:-$HOME/.local/share}/assistente-ia/models/wake/matuto-0.3.0/`, inclusive após reinstalar o wheel. Use `.venv/bin/assistente voice wake status` para conferir os três componentes. Depois de instalar e selecionar um Whisper, habilite a escuta em **Ativação por voz → Configurar ativação → Habilitar Matuto no desktop** e aplique. Consulte as [condições dos extratores e o roteiro de microfone](VOICE.md#ativação-com-matuto).
 
 ## 5. Empacote, atualize ou desinstale
 
@@ -94,7 +113,7 @@ Com o extra `dev` instalado, gere os artefatos com `.venv/bin/python -m build`. 
 
 ```sh
 python3 -m venv .venv-wheel
-.venv-wheel/bin/python -m pip install "dist/assistente_ia-0.8.0-py3-none-any.whl[full]"
+.venv-wheel/bin/python -m pip install "dist/assistente_ia-0.8.1-py3-none-any.whl[full]"
 .venv-wheel/bin/python -m pip check
 .venv-wheel/bin/assistente --version
 ```

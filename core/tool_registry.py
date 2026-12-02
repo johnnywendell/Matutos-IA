@@ -36,35 +36,53 @@ class Tool:
 
 
 class ToolRegistry:
-    def __init__(self, available=None, runtime=None, *, skill_enabled=None, agent_allowed=None, permissions=None):
+    def __init__(self, available=None, runtime=None, *, skill_enabled=None, agent_allowed=None, permissions=None, agent_id=None, approve_native=None):
         self.enabled = available or (lambda tool: True)
         self.runtime = runtime or (lambda tool: {"disponivel": True})
         self.skill_enabled = skill_enabled or (lambda identity: True)
         self.agent_allowed = agent_allowed
         self.permissions = permissions
+        self.agent_id = agent_id
+        self.approve_native = approve_native
         self._tools: dict[str, Tool] = {}
 
     def configured(self, tool):
         return self.skill_enabled(tool.skill_id) and self.enabled(tool)
 
     @staticmethod
-    def _runtime_limit(state):
+    def _runtime_limit(state, *, pending=True):
         if state["disponivel"] is not True:
             return state.get("motivo") or "dependência indisponível"
         if state.get("somente_diagnostico"):
             return "requer uma sessão persistente"
         if not state.get("ativa_na_sessao", True):
-            return "desabilitada na sessão"
-        if not state.get("aceite_rede_nativa", True):
+            return "Recursos web desabilitados na sessão. Use Internet e navegador ou /web on."
+        if pending and not state.get("aceite_rede_nativa", True):
             return "aceite da rede nativa pendente"
         return None
 
-    def _unavailability(self, tool):
+    def _unavailability(self, tool, *, pending=True, state=None):
         if not self.skill_enabled(tool.skill_id):
-            return "Skill desabilitada"
+            return f"Skill desabilitada ({tool.skill_id}). Use a seção Skills ou skills enable {tool.skill_id}"
         if not self.enabled(tool):
-            return "ferramenta ou grupo desabilitado"
-        return self._runtime_limit(self.runtime(tool))
+            return "Ferramenta ou grupo desabilitado. Revise Ferramentas e Internet e navegador"
+        return self._runtime_limit(self.runtime(tool) if state is None else state, pending=pending)
+
+    def status(self, tool, allowed, *, state=None):
+        if tool.name not in allowed or not self._allowed(tool.name):
+            profile = f" {self.agent_id}" if self.agent_id else ""
+            return "indisponivel", f"Restrição do perfil ativo{profile}. Revise a seleção em Agentes ou no setup."
+        state = self.runtime(tool) if state is None else state
+        if reason := self._unavailability(tool, pending=False, state=state):
+            return "indisponivel", reason
+        if self.permissions and self.permissions.blocks_schema(tool):
+            return "proibida", "Permissão efetiva proíbe a ferramenta."
+        if not state.get("aceite_rede_nativa", True):
+            if tool.name == "navegador" and self.permissions and self.permissions.describe(
+                    "browser.navigate_public", name=tool.name, default=tool.policy, risk=tool.risk)["efetiva"] == Policy.DENY:
+                return "proibida", "Permissão browser.navigate_public proíbe iniciar ou navegar."
+            return "autorizacao_pendente", "Aceite da rede nativa pendente. Autorize ao iniciar ou navegar."
+        return "disponivel", None
 
     def available(self, tool):
         return self._unavailability(tool) is None
@@ -90,8 +108,8 @@ class ToolRegistry:
             available = sum(state["disponivel"] is True for state in states.values())
             installed = any(state.get("instalada", True) for state in states.values())
             profile = {tool.name for tool in tools if self._allowed(tool.name)}
-            eligible = [tool.name for tool in tools if tool.name in profile and self.configured(tool)
-                        and self._runtime_limit(states[tool.name]) is None]
+            effective = {tool.name: self.status(tool, profile, state=states[tool.name]) for tool in tools}
+            eligible = [name for name, (status, _) in effective.items() if status == "disponivel"]
             entry = {"nome": skill.name, "implementada": True, "instalada": installed,
                      "habilitada": self.skill_enabled(identity), "restrita_no_agente": len(profile) < len(tools),
                      "elegiveis": len(eligible),
@@ -109,7 +127,8 @@ class ToolRegistry:
                 entry.update(descricao=skill.description, configuracao=("tools.json", *skill.config),
                              extras=skill.extras, ferramentas={
                                  tool.name: {**states[tool.name], "habilitada": self.configured(tool),
-                                             "no_perfil": tool.name in profile, "elegivel": tool.name in eligible}
+                                             "no_perfil": tool.name in profile, "elegivel": tool.name in eligible,
+                                             "estado_efetivo": effective[tool.name][0], "orientacao": effective[tool.name][1]}
                                  for tool in tools})
             report[identity] = entry
         return report
@@ -121,39 +140,96 @@ class ToolRegistry:
         return {
             name: {"implementada": True, "habilitada": self.configured(tool),
                    "no_perfil": name in allowed and self._allowed(name), "skill": tool.skill_id,
+                   "estado_efetivo": status, "orientacao": reason,
                    "autorizacao_base": permissions.describe(
                        operation(name, {}), name=name, default=tool.policy, risk=tool.risk)["efetiva"],
                    **self.runtime(tool)}
             for name, tool in self._tools.items()
+            for status, reason in (self.status(tool, allowed),)
         }
 
     def list(self, allowed: Collection[str]) -> list[Tool]:
-        return [tool for name, tool in self._tools.items()
-                if name in allowed and self._allowed(name) and self.available(tool)
-                and (self.permissions is None or not self.permissions.blocks_schema(tool))]
+        tools = []
+        for name, tool in self._tools.items():
+            if name not in allowed:
+                continue
+            status, _ = self.status(tool, allowed)
+            if status == "disponivel" or name == "navegador" and self.approve_native and status == "autorizacao_pendente":
+                tools.append(tool)
+        return tools
 
     def definitions(self, allowed: Collection[str]) -> list[ToolDefinition]:
-        return [{"name": t.name, "description": t.description, "parameters": t.definition_schema() if t.definition_schema else t.schema}
-                for t in self.list(allowed)]
+        definitions = []
+        for tool in self.list(allowed):
+            description = tool.description
+            schema = tool.definition_schema() if tool.definition_schema else tool.schema
+            if tool.name == "capacidades_web" and not schema["properties"]["grupo"]["enum"]:
+                continue
+            if tool.name == "navegador":
+                properties = schema["properties"]
+                actions = properties["action"]["enum"]
+                if not self.runtime(tool).get("aceite_rede_nativa", True):
+                    description = "Navegador interno. Iniciar ou navegar exige aceite explícito da rede nativa."
+                    actions = ["start", "navigate"]
+                    properties = {key: properties[key] for key in ("action", "reference")}
+                if self.permissions:
+                    actions = [action for action in actions if self.permissions.describe(
+                        operation(tool.name, {"action": action}), name=tool.name,
+                        default=tool.policy, risk=tool.risk)["efetiva"] != Policy.DENY]
+                if not actions:
+                    continue
+                schema = object_schema({**properties, "action": {**properties["action"], "enum": actions}}, ("action",))
+            definitions.append({"name": tool.name, "description": description, "parameters": schema})
+        return definitions
 
     def execute(self, name: str, args: dict, allowed: Collection[str], permissions: Permissions, before_run=None) -> dict:
         tool = self.get(name)
         permissions = self.permissions or permissions
         if not self._allowed(name):
-            raise ToolError("Ferramenta indisponível: restrição do perfil do agente.")
-        if reason := self._unavailability(tool):
-            raise ToolError(f"Ferramenta indisponível: {reason}.")
+            _, reason = self.status(tool, allowed)
+            raise ToolError(f"Ferramenta indisponível: {reason}", state="indisponivel")
+        if reason := self._unavailability(tool, pending=False):
+            raise ToolError(f"Ferramenta indisponível: {reason}.", state="indisponivel")
+        if permissions.blocks_schema(tool):
+            raise ToolError("Execução proibida pela autorização.", state="proibida")
         if name not in allowed:
-            if permissions.blocks_schema(tool):
-                raise ToolError("Execução proibida pela autorização.", state="proibida")
-            raise ToolError("Ferramenta indisponível para esta solicitação no perfil ativo.")
+            status, reason = self.status(tool, {name})
+            if status == "proibida":
+                raise ToolError(reason, state=status)
+            if reason := self._unavailability(tool):
+                raise ToolError(f"Ferramenta indisponível: {reason}.", state="autorizacao_pendente")
+            raise ToolError("Ferramenta indisponível para esta solicitação no perfil ativo.", state="indisponivel")
         start = monotonic()
         outcome = "erro"
+        cleanup = None
         try:
             validate(args, tool.schema)
             prepared = tool.prepare(args) if tool.prepare else args
             decision = (tool.authorize(permissions, prepared) if tool.authorize
                         else permissions.check(name, prepared, tool.policy, tool.risk))
+            grant_native = None
+            state = self.runtime(tool)
+            if reason := self._unavailability(tool, pending=False, state=state):
+                raise ToolError(f"Ferramenta indisponível: {reason}.", state="indisponivel")
+            local_status = name == "navegador" and prepared["action"] in {"current", "tabs", "diagnostics"}
+            if not state.get("aceite_rede_nativa", True) and not local_status and decision in {"automática", "confirmada"}:
+                if name != "navegador" or prepared["action"] not in {"start", "navigate", "new"} or not self.approve_native:
+                    raise ToolError("Aceite da rede nativa pendente. Inicie o navegador para revisar a autorização.",
+                                    state="autorizacao_pendente")
+                grant_native = self.approve_native(prepared)
+                validate(args, tool.schema)
+                revalidated = tool.prepare(args) if tool.prepare else args
+                if revalidated != prepared:
+                    raise ToolError("Os argumentos mudaram após a autorização. Revise a solicitação.",
+                                    state="autorizacao_pendente")
+                if reason := self._unavailability(tool, pending=False):
+                    raise ToolError(f"Ferramenta indisponível: {reason}.", state="indisponivel")
+                effective = permissions.describe(operation(name, prepared), name=name, default=tool.policy,
+                                                 risk=tool.risk)["efetiva"]
+                if effective == Policy.DENY or effective == Policy.ASK and decision == "automática":
+                    decision = permissions.check(name, prepared, tool.policy, tool.risk)
+                if decision in {"automática", "confirmada"}:
+                    decision = "confirmada"
             turn = CURRENT_INTERACTION.get()
             if turn:
                 turn.checkpoint()
@@ -163,6 +239,10 @@ class ToolRegistry:
                     decision = journal_decision
             logger.info("ferramenta=%s autorização=%s", name, decision)
             require_allowed(decision)
+            if turn:
+                turn.checkpoint()
+            if grant_native:
+                cleanup = grant_native()
             if turn:
                 turn.running_tool = name
                 turn.emit("tool_started", "executing_tool", tool_id=name, skill_id=tool.skill_id, authorization=decision, validation="validado",
@@ -185,6 +265,8 @@ class ToolRegistry:
             logger.debug("ferramenta=%s tipo_erro=%s", name, type(exc).__name__)
             raise ToolError("Falha na execução da ferramenta.") from exc
         finally:
+            if cleanup:
+                cleanup()
             logger.info("ferramenta=%s resultado=%s duração_s=%.3f", name, outcome, monotonic() - start)
 
 

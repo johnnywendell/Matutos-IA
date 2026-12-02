@@ -53,12 +53,12 @@ class Configuration:
         self.providers = Providers(provider_config)
         self.models = Models(read("config/models.json"), self.providers)
         self.internet = read("config/internet.json")
-        from internet.service import validate_config
+        from internet.service import validate_config, validate_sites
         validate_config(self.internet, self.models)
         from internet.security import NetworkPolicy
         if any(port in self.providers.local_ports for _, _, port in NetworkPolicy(self.internet["local_test_origins"]).local):
             raise ValueError("Uma porta de inferência não é permitida nas origens de teste web.")
-        read("config/sites.json")
+        self.sites = validate_sites(read("config/sites.json"))
         config = read("config/agents.json")
         if set(config) != {"agents", "default"} or not isinstance(config["agents"], dict):
             raise ValueError("Campos inválidos em agents.json.")

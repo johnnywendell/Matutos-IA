@@ -1,4 +1,5 @@
 from core.exceptions import AssistenteError
+from core.results import execution_result
 from core.permissions import require_allowed
 from core.interaction import CURRENT_INTERACTION, Decision, InteractionRequest, TurnInteraction
 from . import admin
@@ -151,12 +152,16 @@ class WebCLI(SessionCLI):
         elif not self.web.enabled:
             raise AssistenteError("Habilite a internet com /web on.")
         elif args in {"show", "hide", "start"}:
-            require_allowed(self.agent.permissions.check("navegador", {"action": args}, confirm=self.confirmer))
-            self.web.begin(args, self.model())
+            previous = browser.headless
+            if args != "start" and previous != (args == "hide"):
+                if browser.context:
+                    raise AssistenteError("Feche as abas com /browser close antes de trocar o modo.")
+                browser.headless = args == "hide"
             try:
-                display(self.web.browse(args))
+                self.browser_tool("navegador", {"action": "start"}, args)
             finally:
-                self.web.finish({})
+                if not browser.context:
+                    browser.headless = previous
         elif args in {"diagnostics", "inspect", "elements", "back", "forward", "reload", "screenshot"} or args.startswith(("open ", "search ")):
             action, _, value = args.partition(" ")
             name = "navegador"
@@ -190,7 +195,7 @@ class WebCLI(SessionCLI):
             if browser.profile and action not in {"current", "tabs", "diagnostics"}:
                 display({"estado": browser.status(), "etapa": result.get("etapa")})
             else:
-                display(result)
+                display(execution_result(result))
         finally:
             CURRENT_INTERACTION.reset(token)
             self.web.finish({})

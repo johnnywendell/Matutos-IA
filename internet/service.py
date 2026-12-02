@@ -32,7 +32,7 @@ class WebService:
         validate_config(config, models)
         paths = root if isinstance(root, RuntimePaths) else RuntimePaths.select("development", root=root)
         catalog = paths.config / "sites.json"
-        self.sites = read_object(catalog) if catalog.is_file() else {}
+        self.sites = validate_sites(read_object(catalog)) if catalog.is_file() else {}
         self.operational = OperationalContext()
         self.draft = None
         self.search_page = None
@@ -53,9 +53,11 @@ class WebService:
         providers = {"ddgs": DDGSProvider(), "wikimedia": WikimediaProvider(self.http), "github": GitHubProvider(self.http)}
         self.searcher = SearchManager([providers[key] for key in config["providers"]], timeout=config["timeout"])
         native_consent = config.get("accept_native_network_risk")
+        self.legacy_native_consent = False
         if native_consent is None and paths.mode == "development":
             consent_file = paths.data / "browser-native-network-consent"
             native_consent = consent_file.is_file() and consent_file.read_text(encoding="utf-8").strip() == "accepted"
+            self.legacy_native_consent = native_consent
         self.browser = BrowserService(policy, engine=config["browser_engine"], headless=config["headless"],
                                       timeout=config["browser_timeout"], binaries=paths.storage(config["browser_binaries"], "cache"),
                                       channel=config.get("browser_channel"), viewport=config.get("browser_viewport"),
@@ -387,7 +389,7 @@ class WebService:
                 if self.browser.context:
                     raise ToolError("Feche as abas com /browser close antes de trocar o modo.")
                 self.browser.headless = action == "hide"
-            return self.browser.start()
+            return {"estado_execucao": "iniciada", **self.browser.start()}
         if action == "close_tab":
             requested = re.fullmatch(r"\s*feche (?:a|esta) aba(?:\s+(\d+))?[.!]?\s*", self.text, re.I)
             if not requested or (requested[1] or self.browser.status()["aba"]) != tab:
@@ -574,6 +576,24 @@ class WebService:
         browser = self.browser.status()
         return {"ativo": self.enabled, "provedores_configurados": self.config["providers"],
                 "ddgs_instalado": find_spec("ddgs") is not None, "navegador": browser}
+
+
+def validate_sites(sites):
+    for name, site in sites.items():
+        if (not name or not isinstance(site, dict) or not isinstance(site.get("aliases"), list)
+                or any(not isinstance(alias, str) or not alias.strip() for alias in site["aliases"])
+                or not isinstance(site.get("url"), str)):
+            raise ValueError(f"Entrada inválida em sites.json: {name}.")
+        try:
+            canonical(site["url"], fragments=True)
+        except ToolError as exc:
+            raise ValueError(f"URL inválida em sites.json: {name}.") from exc
+        search = site.get("search")
+        if "search" in site and (not isinstance(search, list) or len(search) != 2
+                                 or not all(isinstance(value, str) and value for value in search)
+                                 or not search[0].startswith("/")):
+            raise ValueError(f"Formulário de pesquisa inválido em sites.json: {name}.")
+    return sites
 
 
 def validate_config(config, models):

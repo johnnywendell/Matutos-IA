@@ -57,7 +57,7 @@ Clique com o botão direito em uma conversa para arquivar, desarquivar ou solici
 
 ## Ativação por voz
 
-A página **Ativação por voz** edita o detector Matuto, os limites de captura, a submissão e os sinais opcionais. Os ajustes ficam pendentes até **Aplicar**. A barra de status mostra a espera e os estágios do turno, com controle de pausa para o microfone de ativação. Veja [preparação e aceitação no desktop](VOICE.md#ativação-experimental-com-matuto).
+A página **Ativação por voz** mostra o estado do detector Matuto e permite preparar os extratores, configurar os limites de captura, a submissão e os sinais opcionais. Os ajustes ficam pendentes até **Aplicar**. A barra de status mostra a espera e os estágios do turno, com controle de pausa para o microfone de ativação. Veja [preparação e aceitação no desktop](VOICE.md#ativação-com-matuto).
 
 ## Validação manual do operador
 
@@ -74,3 +74,5 @@ A página **Ativação por voz** edita o detector Matuto, os limites de captura,
 ## Dependências opcionais
 
 O diagnóstico mostra separadamente se o pacote Playwright está instalado, se o binário do motor foi localizado e se o navegador está ativo. Para pacote ausente, instale o extra `browser` no mesmo ambiente Python usado para abrir a GUI. Para binário gerenciado ausente, consulte o caminho `browser_binaries` e o motor em uso antes de executar a instalação do Playwright descrita no [guia do navegador](BROWSER.md). Para PyMuPDF ausente, instale o extra `pdf`. Use o extra `internet` se precisar de busca DDGS ou extração de texto de HTML. A habilitação das capacidades e as permissões continuam em `tools.json`, no perfil do agente e em `permissions.json`.
+
+A página **Internet e navegador** permite revisar a ativação web, os grupos, o motor, o cache, os aliases públicos e o aceite persistente. O diálogo de aceite temporário mantém a chamada aguardando a decisão. **Diagnóstico** reúne estado efetivo, perfil ativo e motivo dos bloqueios. [Roteiro físico e matriz de autorização](RELEASE-FIX-003.md)

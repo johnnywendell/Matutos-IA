@@ -8,6 +8,11 @@ from .exceptions import AssistenteError, ToolError
 from .interaction import CURRENT_INTERACTION
 
 
+NATIVE_NETWORK_NOTICE = ("Ao autorizar, o navegador interno pode manter conexões até ser encerrado. "
+                         "Páginas podem tentar acessar loopback, rede local e serviços internos. "
+                         "O perfil descartável não isola a rede. As permissões por operação continuam válidas.")
+
+
 class Policy(StrEnum):
     ALLOW = "allow"
     ASK = "ask"

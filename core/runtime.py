@@ -6,11 +6,12 @@ from core.paths import CODE, RuntimePaths
 
 from core.agent import Agent
 from core.context import Context
-from core.exceptions import AssistenteError
+from core.exceptions import AssistenteError, ToolError
+from core.interaction import CURRENT_INTERACTION
+from core.permissions import NATIVE_NETWORK_NOTICE, Permissions, Risk
 from core.logger import configure
 from core.config_io import read_object
 from core.configuration import Configuration
-from core.permissions import Permissions
 from core.session import SessionManager
 from core.summarizer import Summarizer
 from core.tool_registry import ToolRegistry
@@ -111,15 +112,50 @@ def build_harness(options=None, *, configuration=None, agent_id=None, inspect=Fa
             if tool.name in {"ler_pagina", "pesquisar_aprofundado"} and not modules["bs4"]:
                 return {"disponivel": False, "instalada": False, "motivo": "Instale o extra internet para leitura de HTML.",
                         "ativa_na_sessao": web.enabled}
+            if tool.category == "web_search" and not web.config["providers"]:
+                return {"disponivel": False, "motivo": "Configure um provedor de pesquisa em Internet e navegador.",
+                        "ativa_na_sessao": web.enabled}
             if tool.category == "web_search" and web.config["providers"] == ["ddgs"] and not modules["ddgs"]:
                 return {"disponivel": False, "instalada": False, "motivo": "DDGS ausente. Instale o extra internet ou configure outro provedor.",
                         "ativa_na_sessao": web.enabled}
             return {"disponivel": True, "ativa_na_sessao": web.enabled}
         return {"disponivel": True}
 
+    def approve_native(args):
+        turn = CURRENT_INTERACTION.get()
+        if not turn or not turn.confirm:
+            raise ToolError("Aceite da rede nativa pendente. Use uma interface interativa.", state="autorizacao_pendente")
+        from core.config_management import require_revision
+        from core.installation import fingerprint
+
+        def verify_revision(revision):
+            try:
+                require_revision(config.paths, revision)
+            except AssistenteError as exc:
+                raise ToolError(str(exc), state="autorizacao_pendente") from exc
+
+        revision = fingerprint(config.paths.config)
+        if "browser.native_network" in turn.refused or not turn.authorize(
+                "navegador", {**args, "escopo": NATIVE_NETWORK_NOTICE}, "browser.native_network", Risk.WEB):
+            turn.refused.add("browser.native_network")
+            raise ToolError("Aceite da rede nativa recusado. Operação encerrada.", state="recusada")
+        def grant():
+            verify_revision(revision)
+            web.browser.native_session = True
+
+            def revoke_if_inactive():
+                if web.browser.context is None:
+                    web.browser.native_session = False
+
+            return revoke_if_inactive
+
+        verify_revision(revision)
+        permissions.reload()
+        return grant
+
     permissions = Permissions(profile.get("permissions", {}), path=config.permission_path)
     registry = ToolRegistry(config.available, runtime, skill_enabled=config.skill_enabled,
-                            agent_allowed=set(), permissions=permissions)
+                            agent_allowed=set(), permissions=permissions, agent_id=agent_id, approve_native=approve_native)
     terminal = terminal_tool(settings["command_timeout"], settings["command_output_bytes"])
     initial_tools = [system_tool(environment), *desktop_tools(environment), terminal]
     temporary = options is None or bool(getattr(options, "temporary", False))

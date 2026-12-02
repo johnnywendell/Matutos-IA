@@ -1,1 +1,41 @@
-{}
+{
+  "youtube": {
+    "aliases": [
+      "youtube"
+    ],
+    "url": "https://www.youtube.com/"
+  },
+  "wikipedia": {
+    "aliases": [
+      "wikipedia",
+      "wikipédia"
+    ],
+    "url": "https://pt.wikipedia.org/"
+  },
+  "python": {
+    "aliases": [
+      "python.org",
+      "site do python"
+    ],
+    "url": "https://www.python.org/"
+  },
+  "github": {
+    "aliases": [
+      "github"
+    ],
+    "url": "https://github.com/"
+  },
+  "google": {
+    "aliases": [
+      "google"
+    ],
+    "url": "https://www.google.com/"
+  },
+  "django": {
+    "aliases": [
+      "documentação do django",
+      "docs.djangoproject.com"
+    ],
+    "url": "https://docs.djangoproject.com/"
+  }
+}

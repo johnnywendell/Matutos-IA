@@ -14,6 +14,7 @@ SHORT = {"type": "string", "minLength": 1, "maxLength": 180}
 NUM = {"type": "integer"}
 BOOL = {"type": "boolean"}
 QUERIES = {"type": "array", "items": SHORT, "maxItems": 4}
+CLOSE_BROWSER = re.compile(r"\b(?:feche|encerre|fechar|encerrar)\s+(?:o\s+)?navegador (?:controlado|do assistente)\s*[.!?]*$", re.I)
 
 
 def choices(*values):
@@ -39,10 +40,17 @@ def tools_for(web, selector):
             return permissions.check("interagir_pagina", args, op="browser.click_navigation")
         return permissions.check("interagir_pagina", args, Policy.ASK, Risk.TRANSFER)
 
+    def prepare_browser(args):
+        if args["action"] == "navigate":
+            return {**args, "reference": web.resolve(args.get("reference"), browser=True)}
+        if args["action"] == "stop" and not CLOSE_BROWSER.search(web.text):
+            raise ToolError("O encerramento do navegador exige pedido explícito do usuário.")
+        return args
+
     return [
         Tool("capacidades_web", "Habilita ferramentas web do perfil durante o turno; use antes de navegar, ler, analisar ou exportar.",
              object_schema({"grupo": choices("pesquisa", "leitura", "navegador", "documentos", "visao", "relatorio")}, ("grupo",)),
-             selector.enable, "web_discovery", Risk.READ, Policy.ALLOW),
+             selector.enable, "web_discovery", Risk.READ, Policy.ALLOW, definition_schema=selector.discovery_schema),
         Tool("pesquisar_web", "Busca rápida; retorna fontes ainda não lidas. Para resposta com fontes oficiais, prefira pesquisar_aprofundado.",
              object_schema({"queries": QUERIES, "mode": choices("web", "news", "images", "videos"), "domain": SHORT,
                             "period": choices("d", "w", "m", "y"), "limit": NUM, "region": SHORT}, ("queries",)),
@@ -57,10 +65,10 @@ def tools_for(web, selector):
         Tool("consultar_fontes", "Lista referências recentes desta sessão.",
              object_schema({}), lambda: {"fontes": list(web.sources.items.values())[-5:]}, "web_read", Risk.READ, Policy.ALLOW),
         Tool("navegador", "Controla abas do navegador gerenciado para inspeção e interação. Para apenas abrir um site para o usuário, use abrir_site. inspect filtra controles e diagnostics mostra falhas.",
-             object_schema({"action": choices("navigate", "inspect", "new", "switch", "close_tab", "tabs", "back", "forward", "reload", "scroll", "find", "tables", "current", "diagnostics"),
+             object_schema({"action": choices("start", "stop", "navigate", "inspect", "new", "switch", "close_tab", "tabs", "back", "forward", "reload", "scroll", "find", "tables", "current", "diagnostics"),
                             "reference": STR, "tab": SHORT, "element": SHORT, "term": SHORT, "offset": NUM, "kind": choices("search", "search_controls", "results"),
                             "role": choices("button", "link", "searchbox", "textbox", "combobox", "checkbox", "menuitem", "tab")}, ("action",)),
-             web.browse, "browser", Risk.WEB, Policy.ALLOW),
+             web.browse, "browser", Risk.WEB, Policy.ALLOW, prepare=prepare_browser),
         Tool("interagir_pagina", "Interage por ID válido da aba. Links documentais reconhecidos permitem leitura pública; outros cliques e formulários exigem autorização.",
              object_schema({"action": choices("click", "fill", "select", "check", "uncheck", "wait", "press"), "element": SHORT, "value": SHORT},
                            ("action", "element")),
@@ -144,6 +152,10 @@ class WebSelection:
             plan.append(step("navigate", "página aberta no navegador controlado", reference=web.desktop_url))
         if re.search(r"\b(?:não|nunca|sem)\b", text, re.I):
             return plan
+        if CLOSE_BROWSER.search(text):
+            return [step("stop", "navegador interno encerrado")]
+        if not reference and re.search(r"\b(?:abra|inicie|abrir|iniciar)\s+(?:o\s+)?navegador (?:controlado|do assistente)\s*[.!?]*$", text, re.I):
+            return [step("start", "navegador interno iniciado")]
         if visual:
             action = "analyze" if re.search(r"analise|descreva|visualment|layout|cores|modelo visual", text, re.I) else "capture"
             return [("analisar_pagina_visual", {"action": action, "full": bool(re.search(r"completa|inteira", text, re.I))},
@@ -211,7 +223,7 @@ class WebSelection:
         self.is_public_task = self.web.public_scope
         self.model_search = False
         self.desktop_open = False
-        plan = self.browser_plan(text) if self.web.enabled else None
+        plan = self.browser_plan(text)
         self.search_opener = None
         self.recovering = False
         self.desktop_transition = False
@@ -324,7 +336,9 @@ class WebSelection:
             return
         requirement = {"navigate": "pagina_carregada", "locate": "campo_localizado",
                        "fill": "campo_preenchido", "search": "pesquisa_verificada"}.get(args.get("action"))
-        if (requirement and result.get("etapa") != requirement or name == "baixar_arquivo"
+        if (args.get("action") == "start" and result.get("ativo") is not True
+                or args.get("action") == "stop" and result.get("ativo") is not False
+                or requirement and result.get("etapa") != requirement or name == "baixar_arquivo"
                 and not (result.get("arquivo") and result.get("sha256") and result.get("bytes"))
                 or name == "ler_pdf" and not result.get("paginas") or name == "analisar_pagina_visual"
                 and not result.get("analise" if args["action"] == "analyze" else "captura")):
@@ -342,7 +356,14 @@ class WebSelection:
                 operational.errors[:] = ["O limite de etapas foi atingido."]
             completed = ", ".join(operational.completed)
             prefix = f"Etapas verificadas: {completed}. " if completed else ""
-            return self.with_transition(prefix + "Etapa pendente: " + operational.pending[0][2] + ". " + operational.errors[-1])
+            name, args, _ = operational.pending[0]
+            action = {"navigate": "carregar a página", "start": "iniciar o navegador",
+                      "stop": "encerrar o navegador", "locate": "localizar o campo", "fill": "preencher o campo", "search": "executar a pesquisa"}.get(args.get("action"), name)
+            label = "Etapa pendente"
+            if result.get("estado") in {"recusada", "proibida"}:
+                label = "Etapa encerrada"
+                operational.pending.clear()
+            return self.with_transition(f"{prefix}{label} ({action}). {operational.errors[-1]}")
         if result.get("arquivo") and result.get("sha256"):
             return f"Arquivo baixado e verificado. {result['arquivo']} ({result['bytes']} bytes). SHA-256 {result['sha256']}."
         if result.get("analise"):
@@ -352,7 +373,7 @@ class WebSelection:
             return self.web.sources.verify(pages or "O PDF foi aberto, mas as páginas consultadas não renderam texto.")
         label = operational.completed[-1].capitalize()
         detail = result.get("titulo") or result.get("controle") or result.get("captura")
-        answer = f"{label}. " + (detail + ". " if detail else "") + result.get("url", "")
+        answer = f"{label}. " + (detail + ". " if detail else "") + (result.get("url") or "")
         if result.get("texto") and operational.pending == [] and label in {"Página de resultados verificada", "Página inspecionada", "Resultados exibidos"}:
             details = result["texto"]
             if label == "Resultados exibidos":
@@ -395,7 +416,7 @@ class WebSelection:
                 self.web.desktop_url = normalize_web_url(arguments["url"])
             except (KeyError, ToolError):
                 self.web.desktop_url = None
-        if self.browser_task and result.get("etapa") and result["etapa"] != "pagina_parcial":
+        if result.get("ok") is not False and self.browser_task and result.get("etapa") and result["etapa"] != "pagina_parcial":
             self.browser_evidence.update({result["etapa"], "operacao_verificada"})
             if name == "interagir_pagina" and result["etapa"] == "pagina_carregada":
                 self.browser_evidence.add("interacao_executada")
@@ -406,14 +427,29 @@ class WebSelection:
         if name in {"pesquisar_web", "pesquisar_aprofundado"} and (result.get("resultados") or result.get("fontes_extraidas")):
             self.groups.add("web_read")
 
+    def discovery_schema(self):
+        tools = self.registry.list(self.extra)
+        groups = [group for group, category in GROUPS.items() if any(tool.category == category for tool in tools)]
+        return object_schema({"grupo": choices(*groups)}, ("grupo",))
+
     def enable(self, grupo):
         category = GROUPS[grupo]
         if self.desktop_open and category in {"browser", "vision"}:
             return {"ok": False, "erro": "A abertura simples de URL pertence à ferramenta abrir_site do desktop."}
-        if not any(tool.category == category for tool in self.registry.list(self.extra)):
-            return {"ok": False, "erro": "Capacidade indisponível no perfil."}
+        candidates = [tool for tool in self.registry.list(self.extra) if tool.category == category]
+        if not candidates:
+            tools = [tool for detail in self.registry.skills(details=True).values() for name in detail["ferramentas"]
+                     if (tool := self.registry.get(name)).category == category]
+            states = [self.registry.status(tool, self.extra) for tool in tools]
+            states.sort(key=lambda item: (item[0] != "proibida", "perfil" in (item[1] or "")))
+            state, reason = states[0]
+            return {"ok": False, "estado": state, "erro": reason, "perfil": self.registry.agent_id}
+        pending = all(self.registry.status(tool, self.extra)[0] == "autorizacao_pendente" for tool in candidates)
         # Mantém a seleção compacta. Grupos continuam disponíveis por nova descoberta.
         if self.browser_task and self.web.browser.status()["aba"] and category == "web_search":
             return {"ok": False, "erro": "Use os controles da aba para esta operação."}
         self.groups = {category} | ({"browser"} if self.browser_task else set())
+        if pending:
+            return {"ok": False, "estado": "autorizacao_pendente", "grupo": grupo,
+                    "erro": "Aceite da rede nativa pendente. Use navegador com start ou navigate para apresentar a autorização."}
         return {"ok": True, "grupo": grupo}

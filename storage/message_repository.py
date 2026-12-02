@@ -92,7 +92,9 @@ class MessageRepository:
             state = db.execute("SELECT state FROM tool_executions WHERE turn_id=? AND position=?", (turn, position)).fetchone()[0]
             if result.get("estado") == "efeito_desconhecido":
                 state = "unknown"
-            elif state != "denied":
+            elif state == "denied" or result.get("estado_execucao") in {"recusada", "proibida"}:
+                state = "denied"
+            else:
                 state = "failed" if result.get("ok") is False else "completed"
             db.execute("UPDATE tool_executions SET state=?,elapsed=?,returncode=? WHERE turn_id=? AND position=?",
                        (state, elapsed, returncode, turn, position))

@@ -343,7 +343,7 @@ class VoiceTest(TestCase):
             self.assertEqual(cli.response("O identificador é BETA-9531."), "Fim")
             request, observe = listen(self.recognizer, VoiceSettings(), request_for(cli.agent), events=events.append,
                                       review=lambda _: "Lembre que prefiro Vim como editor.", record=self.record)
-            self.assertEqual(cli.response(request.text, request=request, observe=observe), "Fim")
+            self.assertEqual(cli.response(request.text, request=request, observe=observe), "Execução recusada pela autorização.")
         self.assertEqual(cli.manager.active, first)
         self.assertEqual(request.session_id, first)
         cli.confirmer.assert_called_once()
@@ -360,6 +360,7 @@ class VoiceTest(TestCase):
         cli.verbose = False
         cli.response.return_value = "Fim."
         self.recognizer.config = VoiceSettings()
+        self.recognizer.path = self.recognizer.config.model_path(self.paths)
         voice = VoiceCLI(self.paths)
         with patch("interfaces.voice_cli.FasterWhisper", return_value=self.recognizer) as backend, \
                 patch("interfaces.voice_cli.listen", side_effect=lambda *args, **kwargs:

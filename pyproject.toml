@@ -40,6 +40,7 @@ version = {attr = "core.version.VERSION"}
 
 [tool.setuptools.package-data]
 assistente_defaults = ["*.json", "prompts/*.md"]
+voice = ["resources/matuto.onnx", "resources/MATUTO.md"]
 
 [tool.setuptools.data-files]
 "share/doc/assistente-ia" = ["docs/*.md"]

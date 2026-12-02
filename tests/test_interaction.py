@@ -49,7 +49,7 @@ class InteractionTest(TestCase):
         response = self.interact(approve, events=events.append)
         self.assertEqual(response.state, "completed")
         self.assertEqual(response.text, "Fim")
-        self.assertEqual(response.results, ({"tool_id": "teste", "result": {"ok": True}},))
+        self.assertEqual(response.results, ({"tool_id": "teste", "result": {"ok": True, "estado_execucao": "concluida"}},))
         self.run_tool.assert_called_once_with(value=7)
         self.assertEqual([event.kind for event in events], ["request_started", "inference_started",
             "tool_requested", "permission_requested", "permission_resolved", "tool_started",

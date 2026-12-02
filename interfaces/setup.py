@@ -12,6 +12,7 @@ from core.configuration import Configuration, GROUPS
 from core.exceptions import ProviderError
 from core.installation import apply_config, defaults, fingerprint, stage_config, update_json, write_file
 from core.models import Models
+from core.permissions import NATIVE_NETWORK_NOTICE
 from core.skills import SKILLS
 from environment.browser import browser_availability
 from environment.detection import Environment
@@ -158,14 +159,16 @@ def guided(paths, *, configure_voice=False):
     if browser == "desabilitar":
         skills["browser"] = internet["accept_native_network_risk"] = False
     elif browser != "manter":
-        print("Páginas podem acessar serviços da rede local. Perfis temporários não isolam a rede. "
-              "O Harness não controla todas as requisições internas do navegador.")
-        if not yes("Aceita explicitamente os riscos do transporte nativo?"):
-            raise ValueError("Configuração do navegador cancelada.")
         internet.update(browser_engine="chromium" if browser == "chrome" else browser,
-                        browser_channel="chrome" if browser == "chrome" else None, accept_native_network_risk=True,
-                        enabled=True, headless=choose("Modo", ("headless", "visível"), "headless") == "headless")
+                        browser_channel="chrome" if browser == "chrome" else None,
+                        headless=choose("Modo", ("headless", "visível"), "headless") == "headless")
         skills["browser"] = True
+        print(NATIVE_NETWORK_NOTICE)
+        existing = internet.get("accept_native_network_risk", False)
+        internet["accept_native_network_risk"] = choose(
+            "Aceite persistente da rede nativa", ("sim", "não"), "sim" if existing else "não") == "sim"
+        if not internet["accept_native_network_risk"]:
+            print("O aceite temporário será solicitado ao iniciar ou navegar, se os demais requisitos estiverem atendidos.")
         motor = SimpleNamespace(engine=internet["browser_engine"], channel=internet["browser_channel"],
                                 binaries=paths.storage(internet["browser_binaries"], "cache"))
         available, reason = browser_availability(motor, internet["headless"])
@@ -233,6 +236,14 @@ def setup(paths, *, non_interactive=False, source=None, configure_voice=False):
         previous = apply_config(paths, staged, original)
     if previous:
         print(f"Backup de configuração: {previous}")
+    from voice.matuto_resources import native, needs_preparation
+
+    if native(voice.wake.model) and needs_preparation(paths):
+        print("Matuto 0.3.0: classificador nativo. Prepare os extratores com assistente voice wake prepare ou na GUI.")
+        if configure_voice:
+            from .voice_cli import prepare_matuto
+
+            prepare_matuto(paths)
     print("Configuração válida. Execute assistente doctor.")
     if model is None:
         print("Use /models refresh no terminal ou Consultar modelos na GUI para escolher um modelo. Execute setup interativo para salvar um modelo padrão.")

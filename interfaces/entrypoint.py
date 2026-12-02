@@ -48,12 +48,19 @@ def parser_for(*, graphical=False):
     actions = voice.add_subparsers(dest="action", required=True)
     for name in ("devices", "status", "models"):
         actions.add_parser(name)
+    wake = actions.add_parser("wake", help="Diagnostica e prepara o detector oficial Matuto")
+    wake.add_argument("operation", choices=("status", "prepare"))
     transcribe = actions.add_parser("transcribe")
     transcribe.add_argument("audio", type=Path)
     transcribe.add_argument("--model", dest="stt_model")
     model = actions.add_parser("model").add_subparsers(dest="operation", required=True)
-    for operation in ("info", "select"):
-        model.add_parser(operation).add_argument("name")
+    for operation in ("info", "select", "download", "verify", "repair", "remove", "import"):
+        action = model.add_parser(operation)
+        action.add_argument("name")
+        if operation == "import":
+            action.add_argument("source", type=Path)
+        if operation == "remove":
+            action.add_argument("--yes", action="store_true", help="Confirma a remoção do modelo local")
     benchmark = actions.add_parser("benchmark")
     benchmark.add_argument("manifest", type=Path)
     benchmark.add_argument("--model", dest="stt_models", action="append")
@@ -64,7 +71,7 @@ def parser_for(*, graphical=False):
     record.add_argument("reference")
     record.add_argument("--category", choices=("pt", "en", "mixed"), default="pt")
     setup = command("setup", "Configuração guiada")
-    setup.add_argument("--configure-voice", action="store_true", help="Inclui preferências de voz no setup guiado")
+    setup.add_argument("--configure-voice", action="store_true", help="Inclui preferências de voz e oferece preparar o Matuto")
     setup.add_argument("--non-interactive", action="store_true")
     setup.add_argument("--from-config", metavar="DIRETÓRIO")
     doctor = command("doctor", "Diagnóstico local", example="--details")
@@ -80,6 +87,9 @@ def parser_for(*, graphical=False):
         sub.add_argument("action", choices=("info", "enable", "disable"), nargs="?")
         sub.add_argument("identity", nargs="?", metavar="ID")
     command("providers", "Instâncias configuradas")
+    web = command("web-config", "Configuração dos recursos web e aceite persistente", example="status")
+    web.add_argument("action", choices=("status", "set"), nargs="?", default="status")
+    web.add_argument("values", nargs="?")
     backup = command("backup", "Backup local de configuração e dados")
     restore = command("restore", "Restauração em diretórios novos")
     restore.add_argument("source", type=Path)
@@ -161,7 +171,7 @@ def execute(paths, options):
             from interfaces.voice_cli import status as voice_status
             env = Environment(system_config({}))
             display({"harness": VERSION, "instalacao": installation_report(paths),
-                     "sistema": env.info(), "modulos": env.modules(), "desktop_qt": gui_report(), "voz": voice_status(paths),
+                     "sistema": env.info(), "modulos": env.modules(), "desktop_qt": gui_report(), "voz": voice_status(paths, detailed=options.details),
                      "configuracao": "inválida" if paths.config.exists() else "ausente", "erro": str(exc)})
         elif not paths.config.exists():
             print("Configuração ausente. Execute assistente setup.", file=sys.stderr)
@@ -175,6 +185,8 @@ def execute(paths, options):
         if command == "doctor":
             cli.probe_providers = options.providers
         argument = ("details" if options.details else "") if command == "doctor" else getattr(options, "action", "")
+        if command == "web-config" and options.values:
+            argument += " " + options.values
         if command in {"skills", "tools"}:
             if bool(options.action) != bool(options.identity):
                 raise ValueError(f"Use {command} ou {command} info|enable|disable ID.")

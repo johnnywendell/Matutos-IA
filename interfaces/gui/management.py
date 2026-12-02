@@ -1,9 +1,11 @@
 """Páginas Qt da central administrativa."""
+import json
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from memory.manager import CATEGORIES
+from voice.matuto_resources import CONSENT
 from .administration import PAGES, terminal_text
 from .dialogs import Settings, label
 from .widgets import details
@@ -16,7 +18,7 @@ TABLES = {
 }
 POLICIES = {None: "Herdar", "allow": "Permitir", "ask": "Pedir confirmação", "deny": "Proibir"}
 CHECK_COLUMN = 2
-FORMS = {"models", "agents", "general", "voice", "wake", "diagnostics"}
+FORMS = {"models", "agents", "general", "voice", "wake", "diagnostics", "web"}
 FIELDS = {"disponivel": "Disponibilidade técnica", "ativa_na_sessao": "Ativa na sessão", "no_perfil": "No perfil",
           "elegivel": "Elegível", "descricao": "Descrição", "operacao": "Operação", "padrao": "Padrão",
           "restricao": "Restrição mínima", "regra_de_autorizacao_base": "Autorização base", "schema": "Esquema de argumentos",
@@ -161,7 +163,7 @@ class Management(QWidget):
         current = current if isinstance(current, str) else None
         self.rows.setEnabled(not self.busy or page not in {"skills", "tools"})
         edit_titles = {"permissions": "Alterar regra",
-                       "models": "Editar configuração", "agents": "Editar agente", "general": "Editar limites",
+                       "models": "Editar configuração", "agents": "Editar agente", "general": "Editar limites", "web": "Editar configuração web",
                        "memory": "Editar memória", "voice": "Configurar voz", "wake": "Configurar ativação"}
         self.edit.setVisible(page in edit_titles)
         self.edit.setText(edit_titles.get(page, "Editar"))
@@ -172,7 +174,8 @@ class Management(QWidget):
             button.setVisible(page in TABLES or pending)
             button.setEnabled(pending and not self.busy)
         self.refresh_button.setEnabled(not self.busy)
-        extras = {"memory": "Criar memória", "voice": "Testar microfone", "models": "Consultar provedores", "general": "Aparência"}
+        extras = {"memory": "Criar memória", "voice": "Testar microfone", "models": "Consultar provedores",
+                  "general": "Aparência", "wake": "Preparar ou reparar extratores"}
         secondary = {"memory": "Excluir memória", "models": "Usar na conversa"}
         self.extra.setVisible(page in extras)
         self.extra.setText(extras.get(page, ""))
@@ -247,7 +250,9 @@ class Management(QWidget):
                 if self.skill_filter.currentData() not in (None, row["skill"]):
                     continue
                 parent = group_item(row["skill"])
-                values = [row["nome"], key, "", yes_no(row["skill_habilitada"]), yes_no(row["elegivel"]),
+                values = [row["nome"], key, "", yes_no(row["skill_habilitada"]),
+                          {"autorizacao_pendente": "Aceite pendente", "proibida": "Proibida"}.get(
+                              row["estado_efetivo"], yes_no(row["elegivel"])),
                           self.tool_policy(row), ", ".join(row["bloqueios"])]
             elif page == "permissions":
                 parent = group_item(row["skill"])
@@ -370,9 +375,13 @@ class Management(QWidget):
             before_after = "\n".join(f"{key}: {rows[key]['individual'] or 'herdada'} → {value or 'herdada'}"
                                      for key, value in sorted(changes.items()))
             warning = "Confirme as regras abaixo. As restrições obrigatórias e do agente continuam em vigor."
-        elif page in {"agents", "models", "general"}:
+        elif page in {"agents", "models", "general", "web"}:
             warning = "A alteração é persistente e entra em vigor ao reiniciar a interface."
             before_after = ""
+            if page == "web" and changes.get("accept_native_network_risk") is True:
+                from core.permissions import NATIVE_NETWORK_NOTICE
+
+                before_after = NATIVE_NETWORK_NOTICE + " O aceite persistente vale até ser revogado."
         else:
             warning = "Confirme a alteração nas capacidades disponibilizadas ao agente."
             before_after = "\n".join(f"{key}: {'habilitar' if value else 'desabilitar'}" for key, value in sorted(changes.items()))
@@ -408,9 +417,13 @@ class Management(QWidget):
         elif page == "agents":
             fields = {"name": row["name"], "description": row.get("description", ""),
                       "retrieve_memory": row.get("retrieve_memory", True)}
-            for name in ("model", "model_role", "enabled_skills", "disabled_tools", "tool_groups", "tools", "persistent_tools", "web_tools", "context_bytes"):
+            for name in ("model", "model_role", "enabled_skills", "disabled_tools", "tool_groups", "tools", "persistent_tools", "web_tools", "context_bytes", "permissions"):
                 if name in row:
                     fields[name] = row[name]
+            for name in ("tools", "persistent_tools", "web_tools", "tool_groups", "disabled_tools"):
+                fields.setdefault(name, [])
+            fields.setdefault("permissions", {})
+            fields.setdefault("enabled_skills", None)
             if row["prompt"] != "[possível segredo omitido]":
                 fields["prompt"] = row["prompt"]
             edited = self.form("Agente " + key, fields)
@@ -432,6 +445,10 @@ class Management(QWidget):
             edited = self.form(key, fields)
             if edited:
                 self.pending[page] = (target, identity, edited)
+        elif page == "web":
+            edited = self.form(key, {**row, **self.pending.get(page, {})})
+            if edited:
+                self.pending[page] = {**self.pending.get(page, {}), **edited}
         elif page == "general":
             fields = {name: row[name] for name in ("max_tool_iterations", "max_context_bytes", "command_timeout",
                                                    "command_output_bytes", "diagnostic") if name in row}
@@ -452,11 +469,21 @@ class Management(QWidget):
                 widget = QPlainTextEdit(current)
                 reader = widget.toPlainText
             else:
-                widget = QLineEdit(", ".join(current) if isinstance(current, list) else str(current))
+                if name == "enabled_skills":
+                    widget = QLineEdit("" if current is None else json.dumps(current, ensure_ascii=False))
+                    widget.setPlaceholderText("Vazio para herdar ou lista JSON de Skills")
+                    readers[name] = lambda field=widget: json.loads(field.text()) if field.text().strip() else None
+                    form.form.addRow(field_label(name), widget)
+                    continue
+                widget = QLineEdit(", ".join(current) if isinstance(current, list) else json.dumps(current, ensure_ascii=False) if isinstance(current, dict) else "" if current is None else str(current))
                 if isinstance(current, (int, float)):
                     reader = lambda field=widget, kind=type(current): kind(field.text())
                 elif isinstance(current, list):
                     reader = lambda field=widget: [item.strip() for item in field.text().split(",") if item.strip()]
+                elif isinstance(current, dict):
+                    reader = lambda field=widget: json.loads(field.text())
+                elif name == "browser_channel":
+                    reader = lambda field=widget: field.text().strip() or None
                 else:
                     reader = widget.text
             form.form.addRow(field_label(name), widget)
@@ -466,7 +493,7 @@ class Management(QWidget):
             try:
                 return {name: value for name, read in readers.items() if (value := read()) != fields[name]}
             except ValueError:
-                self.status.setText("Confira os campos numéricos.")
+                self.status.setText("Confira o formato dos campos editados.")
         return None
 
     def memory_form(self, row=None):
@@ -491,6 +518,9 @@ class Management(QWidget):
             self.submit("voice_test")
         elif self.page == "general":
             self.appearance()
+        elif self.page == "wake":
+            if QMessageBox.question(self, "Extratores do Matuto", CONSENT, defaultButton=QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                self.submit("wake_prepare")
         elif self.page == "models":
             if QMessageBox.question(self, "Consultar provedores", "Consultar os catálogos dos endpoints configurados, inclusive os remotos habilitados?",
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

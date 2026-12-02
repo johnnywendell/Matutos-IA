@@ -24,7 +24,7 @@ SQLite não torna atômicos o registro local e efeitos externos. O Harness regis
 
 O leitor HTTP continua fixando a conexão no endereço público validado, verificando TLS e revalidando redirecionamentos. Extração, APIs e downloads usam esse cliente independente. Os downloads ficam no diretório dedicado e nenhum arquivo baixado é executado pelo Harness.
 
-O navegador do Harness usa transporte nativo mediante aceite explícito. **Uma página pode tentar acessar loopback, rede local e serviços internos.** Perfis descartáveis e dedicados isolam dados de navegação do perfil pessoal. O modo nativo não constitui um sandbox de rede. Cookies, cache, JavaScript, WebSockets e service workers seguem as regras do navegador. A resolução DNS das ferramentas não fixa o endereço que o navegador conecta.
+O navegador do Harness usa transporte nativo mediante aceite explícito. O aceite temporário é solicitado pela interface local e dura até o encerramento do contexto. O persistente é uma alteração administrativa confirmada. Ambos mantêm as regras de autorização por operação. **Uma página pode tentar acessar loopback, rede local e serviços internos.** Perfis descartáveis e dedicados isolam dados de navegação do perfil pessoal. O modo nativo não constitui um sandbox de rede. Cookies, cache, JavaScript, WebSockets e service workers seguem as regras do navegador. A resolução DNS das ferramentas não fixa o endereço que o navegador conecta.
 
 As ferramentas validam o endereço solicitado, o destino conhecido de links e formulários, a origem do documento em que a automação atua e o destino exposto do histórico. Essa validação limita a execução explícita do agente. Redirecionamentos e conexões que a própria página inicia podem ocorrer antes da próxima verificação. As permissões do agente não cobrem cada requisição da página.
 
@@ -46,6 +46,10 @@ O registro do runtime vincula o conjunto de ferramentas do perfil e sua instânc
 ## Áudio e transcrição
 
 O microfone abre sob comando manual ou durante a espera por Matuto, quando o operador habilita esse recurso experimental na GUI. O detector Matuto usa ONNX locais em CPU. O PCM fica em memória e o reconhecedor usa pesos e tokenizador locais. Um turno enviado por ativação usa as mesmas decisões de ferramenta que uma solicitação digitada. Áudio bruto e texto reconhecido ficam fora dos eventos administrativos de voz. O texto enviado ao Harness segue as mesmas políticas de persistência, autorização e transferência das solicitações digitadas. A revisão da transcrição não autoriza operações. Veja [privacidade e cancelamento da voz](VOICE.md).
+
+O gerenciador Whisper é uma operação manual de GUI e CLI. As transferências usam HTTPS para revisões fixas do Hugging Face Hub e seus CDNs públicos permitidos. O transporte valida DNS e redirecionamentos, usa TLS e preserva as assinaturas temporárias de download apenas na requisição ao CDN. O serviço confere a integridade dos arquivos antes de carregá-los e usa um diretório temporário até concluir a instalação.
+
+A preparação do Matuto também é manual. Ela verifica o classificador do pacote e obtém somente os extratores fixados da release oficial openWakeWord v0.5.1. O cliente restringe os destinos públicos ao GitHub e ao CDN oficial de releases, e verifica o SHA-256 antes de abrir cada arquivo com ONNX Runtime em CPU.
 
 ## Interface gráfica
 

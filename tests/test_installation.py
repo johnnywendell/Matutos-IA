@@ -119,11 +119,20 @@ class InstallationTest(unittest.TestCase):
         self.assertEqual(settings.read_bytes(), before)
         self.assertFalse(self.paths.state.exists())
 
-    def test_browser_requires_consent(self):
-        with patch("builtins.input", side_effect=lambda prompt: "firefox" if prompt.startswith("Navegador") else ""):
-            with self.assertRaisesRegex(ValueError, "navegador cancelada"):
-                setup(self.paths)
-        self.assertFalse(self.paths.config.exists())
+    def test_setup_configures_browser_without_persistent_consent(self):
+        def answers(prompt):
+            if prompt.startswith("Navegador"):
+                return "chromium"
+            if prompt.startswith("Aplicar a configuração"):
+                return "s"
+            return ""
+
+        with patch("builtins.input", side_effect=answers):
+            self.assertEqual(setup(self.paths), 0)
+        config = Configuration(self.paths)
+        self.assertTrue(config.skill_enabled("browser"))
+        self.assertFalse(config.internet["enabled"])
+        self.assertFalse(config.internet["accept_native_network_risk"])
 
     def test_backup_restore_and_reject_tampering_or_links(self):
         setup(self.paths, non_interactive=True)

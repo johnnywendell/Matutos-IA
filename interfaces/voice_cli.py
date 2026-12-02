@@ -12,9 +12,10 @@ from core.exceptions import AssistenteError
 from core.interaction import InteractionRequest, TurnInteraction
 from voice.audio import probe_devices, read_wav, select_device
 from voice.interaction import listen, request_for, transcribe
+from voice.matuto_resources import CONSENT, needs_preparation, prepare, report as matuto_report
+from voice.models import inspect, manage, matches_catalog
 from voice.settings import MODELS, VoiceSettings, save_model, select_model
-from voice.stt import FasterWhisper, model_available
-from voice.wake import model_available as wake_available
+from voice.stt import FasterWhisper, STT_MODULES
 
 from .cli import safe_text
 from .session_cli import display
@@ -49,7 +50,45 @@ def onnx_status(installed):
     return {"estado": "indisponível", "orientacao": "Verifique o wheel CPU do ONNX Runtime e as bibliotecas nativas."}
 
 
-def status(paths):
+def stt_status(config, entry, modules, detailed):
+    missing = [name for name in STT_MODULES if not modules[name]]
+    if missing:
+        return "biblioteca ausente", "Instale o Harness com o extra voice ou full no mesmo ambiente Python."
+    if not entry["disponivel_localmente"]:
+        operation = "download" if entry["estado"] == "ausente" else "repair"
+        return ("pesos ausentes" if operation == "download" else "instalação incompleta",
+                f"Execute assistente voice model {operation} {config.model}.")
+    if detailed and entry["instalado"]:
+        try:
+            intact = matches_catalog(Path(entry["caminho"]), config.model)
+        except OSError:
+            intact = False
+        if not intact:
+            return "instalação incompleta", f"Os arquivos falharam na verificação. Execute assistente voice model repair {config.model}."
+    command = ("import ctranslate2, faster_whisper; "
+               "import numpy, av, onnxruntime; "
+               "import sys; "
+               "sys.exit(0 if sys.argv[2] in ctranslate2.get_supported_compute_types(sys.argv[1]) else 1)")
+    args = [sys.executable, "-c", command, config.execution, config.compute_type]
+    if detailed:
+        args = [sys.executable, "-c",
+                "import sys; from voice.stt import FasterWhisper; from voice.settings import VoiceSettings; "
+                "from pathlib import Path; name, device, kind, path = sys.argv[1:]; "
+                "FasterWhisper(VoiceSettings(model=name, execution=device, compute_type=kind), "
+                "Path(path)).prepare(lambda: None, lambda *a, **k: None)",
+                config.model, config.execution, config.compute_type, entry["caminho"]]
+    try:
+        probe = run(args, capture_output=True, timeout=60 if detailed else 6, check=False)
+        if probe.returncode == 0:
+            return ("carregável" if detailed else "pré-requisitos presentes",
+                    f"Use assistente voice model verify {config.model} para conferir a integridade dos arquivos.")
+    except (OSError, TimeoutExpired):
+        pass
+    return ("incompatibilidade de execução",
+            f"Confira dispositivo, compute type e bibliotecas nativas. Verifique os pesos com assistente voice model verify {config.model}.")
+
+
+def status(paths, *, detailed=False):
     modules = {name: find_spec(name) is not None for name in ("sounddevice", "faster_whisper", "ctranslate2", "av", "numpy", "onnxruntime")}
     onnx = onnx_status(modules["onnxruntime"])
     try:
@@ -58,15 +97,13 @@ def status(paths):
         return {"configuracao": "inválida", "erro": str(exc), "modulos": modules, "onnx": onnx, **input_report(None)}
     inputs = input_report(config)
     path = config.model_path(paths)
-    available = model_available(path)
-    stt = all(value for key, value in modules.items() if key != "sounddevice") and available and onnx["estado"] == "carregável"
-    wake_path = paths.storage(config.wake.model)
-    wake = {"interface": "GUI", "escuta_neste_terminal": False, "modelo_local": str(wake_path),
-            "arquivos_presentes": wake_available(wake_path), "runtime_onnx_disponivel": "CPUExecutionProvider" in onnx.get("provedores", ()),
-            "orientacao": "Use o extra voice e forneça o classificador e os extratores ONNX autorizados."}
+    entry = inspect(paths, config.model)
+    state, guidance = stt_status(config, entry, modules, detailed)
+    stt = state in {"carregável", "pré-requisitos presentes"}
+    wake = {"interface": "GUI", "escuta_neste_terminal": False, **matuto_report(paths, config.wake.model)}
     return {**inputs, "configuracao": "válida", "ativacao_por_voz": wake, "habilitada": config.enabled, "preferencias": asdict(config),
             "modulos": modules, "onnx": onnx, "backend": "faster_whisper", "modelo_local": str(path),
-            "arquivos_do_modelo": "presentes" if available else "ausentes ou incompletos",
+            "arquivos_do_modelo": entry["estado"], "estado_stt": state, "orientacao_stt": guidance,
             "pre_requisitos_stt": stt, "pre_requisitos_microfone": bool(stt and inputs["selecionado"])}
 
 
@@ -75,10 +112,7 @@ def models(paths, config, *, current=None, loaded=None, name=None):
         raise AssistenteError(f"Modelo STT desconhecido: {name}.")
     entries = []
     for model in (name,) if name else MODELS:
-        path = replace(config, model=model).model_path(paths)
-        entries.append({"modelo": model, "origem": f"https://huggingface.co/{MODELS[model]}", "licenca": "MIT",
-                        "caminho": str(path), "conhecido": True, "instalado": path.is_dir(),
-                        "disponivel_localmente": model_available(path), "selecionado": model == (current or config.model),
+        entries.append({**inspect(paths, model), "conhecido": True, "selecionado": model == (current or config.model),
                         "configurado": model == config.model, "carregado": model == loaded})
     return entries[0] if name else entries
 
@@ -165,9 +199,10 @@ class VoiceCLI:
             active = config.enabled if self.enabled is None else self.enabled
             if not active:
                 raise AssistenteError("Ative a voz com /voice on ou --voice.")
-            if not self.recognizer or self.recognizer.config != config:
+            path = config.model_path(self.paths)
+            if not self.recognizer or self.recognizer.config != config or self.recognizer.path != path:
                 self.unload()
-                self.recognizer = FasterWhisper(config, config.model_path(self.paths))
+                self.recognizer = FasterWhisper(config, path)
             def observer(event):
                 progress(event)
                 if cli.verbose:
@@ -194,6 +229,11 @@ def administrative(paths, options):
         display(status(paths))
         return 0
     config = VoiceSettings.load(paths)
+    if action == "wake":
+        if options.operation == "prepare" and not prepare_matuto(paths):
+            return 1
+        display(matuto_report(paths, config.wake.model if options.operation == "status" else "matuto"))
+        return 0
     if action == "devices":
         display(input_report(config))
         return 0
@@ -201,6 +241,19 @@ def administrative(paths, options):
         display(models(paths, config, name=getattr(options, "name", None)))
         return 0
     if action == "model":
+        if options.operation != "select":
+            from .setup import yes
+
+            if options.operation == "remove" and not options.yes and not yes(f"Remover o modelo STT local {options.name}?"):
+                return 1
+
+            def transfer(state, received, total):
+                detail = f" · {received:,}/{total:,} bytes" if total else ""
+                print(f"[STT] {state}{detail}", file=sys.stderr, flush=True)
+
+            display(manage(paths, config, options.operation, options.name, progress=transfer,
+                           source=getattr(options, "source", None)))
+            return 0
         selected = select_model(config, paths, options.name)
         if selected != config:
             backup = save_model(selected, paths)
@@ -239,3 +292,13 @@ def administrative(paths, options):
     finally:
         engine.close()
     return 0
+
+
+def prepare_matuto(paths):
+    from .setup import yes
+
+    if needs_preparation(paths):
+        if not yes(CONSENT):
+            return False
+        prepare(paths, progress=lambda text: print(text, file=sys.stderr, flush=True))
+    return True

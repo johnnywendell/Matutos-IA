@@ -13,16 +13,17 @@ from core.privacy import scrub
 from core.skills import SKILLS
 from environment.gui import check_portaudio, platform_report
 from interfaces.voice_cli import input_report, models as voice_models
+from voice.matuto_resources import report as matuto_report
 from voice.settings import VoiceSettings
 
 
 PAGES = {
     "skills": "Skills", "tools": "Ferramentas", "permissions": "Permissões", "models": "Modelos e provedores",
     "agents": "Agentes", "memory": "Memórias", "voice": "Voz", "general": "Geral e aparência",
-    "wake": "Ativação por voz", "diagnostics": "Diagnóstico", "help": "Ajuda e comandos",
+    "web": "Internet e navegador", "wake": "Ativação por voz", "diagnostics": "Diagnóstico", "help": "Ajuda e comandos",
 }
 FILES = {"skills": ("tools",), "tools": ("tools",), "permissions": ("permissions",),
-         "models": ("models", "providers"), "agents": ("agents",), "general": ("settings",)}
+         "models": ("models", "providers"), "agents": ("agents",), "general": ("settings",), "web": ("internet", "tools", "sites")}
 
 
 TERMINAL_CONTROL = re.compile(
@@ -89,6 +90,7 @@ def catalog(runtime):
 
 def diagnostic(worker):
     from PySide6.QtCore import qVersion
+    from interfaces.admin import web_diagnostic
 
     runtime = worker.runtime
     env = runtime.environment
@@ -118,6 +120,7 @@ def diagnostic(worker):
                          if key not in {"url", "dominio", "titulo", "aba"}},
                       "binario": runtime.browser_state(True),
                       "verificacao": "A presença do binário não testa a inicialização nem as bibliotecas nativas."},
+        "capacidades_web": web_diagnostic(runtime.agent, runtime.web, env, runtime.browser_state),
         "provedores_configurados": sorted(worker.config.providers.instances),
         "skills": {key: {field: value for field, value in row.items() if field != "limitacoes"}
                    for key, row in runtime.agent.registry.skills().items()},
@@ -175,13 +178,22 @@ def view(worker, page, query=""):
             raise AssistenteError("Memórias indisponíveis no modo atual.")
         return {row["id"]: scrub(runtime.memory.repo.find(row["id"])) for row in runtime.memory.search(query, limite=30)}
     if page == "wake":
-        return {"Configuração efetiva": asdict(worker.wake_config().wake),
-                "Modelo local": worker.wake_report()}
+        wake = worker.wake_config().wake
+        report = matuto_report(worker.paths, wake.model)
+        return {"Configuração efetiva": asdict(wake), "Detector oficial Matuto": {key: value for key, value in report.items()
+                if key != "componentes"}, **report["componentes"]}
     if page == "voice":
         voice = worker.voice or VoiceSettings.load(worker.paths)
         return {"Configuração efetiva": asdict(voice), "PortAudio": input_report(voice),
-                **{entry["modelo"]: {key: value for key, value in entry.items() if key != "caminho"}
+                **{entry["modelo"]: {key: value for key, value in entry.items() if key != "modelo"}
                    for entry in voice_models(worker.paths, voice, loaded=voice.model if worker.recognizer and worker.recognizer.model is not None else None)}}
+    if page == "web":
+        from types import SimpleNamespace
+        from interfaces.admin import web_settings
+
+        return {"Configuração web": web_settings(SimpleNamespace(internet=documents["internet"], sites=documents["sites"],
+                                                                 groups=documents["tools"].get("groups", {})),
+                                                  legacy_consent=runtime.web.legacy_native_consent)}
     if page == "general":
         return {"Configuração do Harness": documents["settings"], "Aparência": asdict(worker.preferences)}
     if page == "diagnostics":
@@ -241,6 +253,8 @@ def apply(worker, page, changes):
         fields = dict(fields)
         prompt = fields.pop("prompt", None)
         profile.update(fields)
+        if profile.get("enabled_skills") is None:
+            profile.pop("enabled_skills", None)
         if prompt is not None:
             prompts[profile["prompt_file"]] = prompt
         docs["agents"] = values["agents"]
@@ -267,18 +281,22 @@ def apply(worker, page, changes):
         else:
             raise ValueError("Documento de modelo inválido.")
         docs[filename] = values[filename]
+    elif page == "web":
+        from core.config_management import set_web_settings
+
+        docs = set_web_settings(values, changes)
     elif page == "general":
         docs["settings"] = {**values["settings"], **changes}
     else:
         raise ValueError("Página sem alterações persistentes.")
     candidate, _ = publish(worker.paths, original, docs, prompts=prompts)
     runtime = worker.runtime
-    if "tools" in docs:
+    if "tools" in docs and page != "web":
         worker.config.skills, worker.config.groups, worker.config.disabled = candidate.skills, candidate.groups, candidate.disabled
     if "permissions" in docs:
         runtime.agent.permissions.reload()
     del worker.admin_edits[page]
-    if page in {"agents", "models", "general"}:
+    if page in {"agents", "models", "general", "web"}:
         return "Configuração salva. Reinicie a interface para ativar a alteração."
     return "Configuração salva e aplicada ao runtime."
 

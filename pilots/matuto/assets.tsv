@@ -1,4 +1,0 @@
-ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f	melspectrogram.onnx	https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx
-70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f	embedding_model.onnx	https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx
-75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc	faber.onnx	https://huggingface.co/rhasspy/piper-voices/resolve/2f358b6/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx
-fa8a8fecb01ae198bc416381e368d3206f85bad1449a0f11e1f6a9edf85a32f1	faber.onnx.json	https://huggingface.co/rhasspy/piper-voices/resolve/2f358b6/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json
