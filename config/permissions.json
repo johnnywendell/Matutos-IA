@@ -24,7 +24,7 @@
   },
   "history": {
     "delete_session": "ask",
-    "search": "ask"
+    "search": "allow"
   },
   "internet": {
     "deep_research": "allow",
@@ -39,10 +39,10 @@
   },
   "memory": {
     "archive": "ask",
-    "create": "ask",
+    "create": "allow",
     "delete": "ask",
     "read": "allow",
-    "update": "ask"
+    "update": "allow"
   },
   "reports": {
     "export": "allow"

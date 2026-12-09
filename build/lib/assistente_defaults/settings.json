@@ -1,0 +1,10 @@
+{
+  "command_timeout": 10,
+  "command_output_bytes": 2048,
+  "max_tool_iterations": 10,
+  "max_context_bytes": 32768,
+  "diagnostic": false,
+  "summary_threshold_bytes": 5000,
+  "context_bytes_per_token": 2,
+  "schema_version": 1
+}

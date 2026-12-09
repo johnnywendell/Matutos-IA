@@ -1,0 +1,2 @@
+[console_scripts]
+assistente = interfaces.entrypoint:installed

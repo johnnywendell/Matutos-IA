@@ -1,0 +1,20 @@
+{
+  "detection": {
+    "hardware": true,
+    "desktop": true,
+    "applications": true,
+    "package_managers": true,
+    "audio": true,
+    "cache_seconds": 300,
+    "command_timeout_seconds": 2
+  },
+  "applications": {
+    "file_manager": "auto",
+    "terminal": "auto",
+    "text_editor": "auto",
+    "browser": "auto",
+    "calculator": "auto",
+    "image_viewer": "auto",
+    "pdf_viewer": "auto"
+  }
+}

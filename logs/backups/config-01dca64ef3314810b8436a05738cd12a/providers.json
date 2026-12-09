@@ -1,0 +1,15 @@
+{
+  "default": "ollama_local",
+  "providers": {
+    "ollama_local": {
+      "type": "ollama",
+      "endpoint": "http://127.0.0.1:11434",
+      "timeout_seconds": 180
+    },
+    "compatible_local": {
+      "type": "openai_compatible",
+      "enabled": false,
+      "endpoint": "http://127.0.0.1:11434/v1"
+    }
+  }
+}

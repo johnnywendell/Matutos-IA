@@ -1,0 +1,12 @@
+assistente_defaults
+browser
+core
+environment
+interfaces
+internet
+main
+memory
+providers
+storage
+tools
+voice

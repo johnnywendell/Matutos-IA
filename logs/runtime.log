@@ -1,0 +1,31 @@
+2026-12-02 16:04:34,431 INFO core.agent início modelo=qwen3.5:9b
+2026-12-02 16:04:39,518 INFO core.agent fim modelo=qwen3.5:9b duração_s=5.087
+2026-12-02 16:05:07,796 INFO faster_whisper Processing audio with duration 00:00.260
+2026-12-02 16:07:17,782 INFO faster_whisper Processing audio with duration 00:01.600
+2026-12-02 16:09:51,290 INFO faster_whisper Processing audio with duration 00:05.840
+2026-12-02 16:09:53,502 INFO core.agent início modelo=qwen3.5:9b
+2026-12-02 16:10:12,661 INFO core.tool_registry ferramenta=pesquisar_historico autorização=confirmada
+2026-12-02 16:10:12,663 INFO core.tool_registry ferramenta=pesquisar_historico resultado=ok duração_s=14.872
+2026-12-02 16:10:13,917 INFO core.tool_registry ferramenta=abrir_site autorização=automática
+2026-12-02 16:10:13,933 INFO core.tool_registry ferramenta=abrir_site resultado=ok duração_s=0.023
+2026-12-02 16:10:14,952 INFO core.tool_registry ferramenta=capacidades_web autorização=automática
+2026-12-02 16:10:14,952 INFO core.tool_registry ferramenta=capacidades_web resultado=ok duração_s=0.006
+2026-12-02 16:10:16,116 INFO core.tool_registry ferramenta=ler_pagina autorização=automática
+2026-12-02 16:10:16,117 INFO core.tool_registry ferramenta=ler_pagina resultado=erro duração_s=0.008
+2026-12-02 16:10:16,117 INFO core.agent chamada rejeitada tipo=ToolError
+2026-12-02 16:10:17,596 INFO core.tool_registry ferramenta=ler_pagina autorização=automática
+2026-12-02 16:10:17,596 INFO core.tool_registry ferramenta=ler_pagina resultado=erro duração_s=0.006
+2026-12-02 16:10:17,596 INFO core.agent chamada rejeitada tipo=ToolError
+2026-12-02 16:10:18,914 INFO core.agent fim modelo=qwen3.5:9b duração_s=25.411
+2026-12-02 16:18:38,254 INFO faster_whisper Processing audio with duration 00:00.900
+2026-12-02 16:19:31,871 INFO faster_whisper Processing audio with duration 00:05.640
+2026-12-02 16:19:33,997 INFO core.agent início modelo=qwen3.5:9b
+2026-12-02 16:19:39,341 INFO core.tool_registry ferramenta=pesquisar_aprofundado autorização=automática
+2026-12-02 16:20:04,492 INFO core.tool_registry ferramenta=pesquisar_aprofundado resultado=ok duração_s=25.157
+2026-12-02 16:20:05,624 INFO core.tool_registry ferramenta=ler_pagina autorização=automática
+2026-12-02 16:20:05,625 INFO core.tool_registry ferramenta=ler_pagina resultado=ok duração_s=0.008
+2026-12-02 16:20:06,845 INFO core.tool_registry ferramenta=ler_pagina autorização=automática
+2026-12-02 16:20:06,846 INFO core.tool_registry ferramenta=ler_pagina resultado=ok duração_s=0.007
+2026-12-02 16:20:07,802 INFO core.tool_registry ferramenta=ler_pagina autorização=automática
+2026-12-02 16:20:07,803 INFO core.tool_registry ferramenta=ler_pagina resultado=ok duração_s=0.007
+2026-12-02 16:20:09,895 INFO core.agent fim modelo=qwen3.5:9b duração_s=35.898
