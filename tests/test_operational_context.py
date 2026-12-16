@@ -436,3 +436,196 @@ class Browser034ScriptedSearchTest(OperationalFixture):
         open_page()
         self.assertNotIn("Página de resultados verificada", self.agent.respond(request, MODEL))
         self.assertEqual([path for path in self.requests if "/search?" in path], ["/search?q=Django", "/search?q=outro"])
+
+
+class WebContinuationTest(OperationalFixture):
+    def test_followups_require_evidence_for_the_requested_operation(self):
+        self.web.browser.status = Mock(return_value={"aba": "1", "dominio": "example.org"})
+        for prompt, required in (
+                ("O que diz o 2º parágrafo dessa página?", "conteudo_lido"),
+                ("Resuma a página que você abriu anteriormente.", "conteudo_lido"),
+                ("Acesse a 5ª página da pesquisa feita no Google anteriormente.", "pagina_de_resultados_verificada"),
+                ("Dê play no terceiro vídeo da pesquisa anterior.", "reproducao_verificada")):
+            with self.subTest(prompt=prompt):
+                self.selection.begin(prompt, MODEL)
+                self.assertTrue(self.selection.browser_task)
+                self.assertFalse(self.web.operational.pending)
+                self.assertEqual(self.selection.browser_requirement, required)
+                self.selection.after("navegador", {"etapa": "pagina_inspecionada"})
+                self.assertNotEqual(self.selection.verify_browser_answer("Concluído"), "Concluído")
+
+        self.selection.begin("Acesse a quinta página dos resultados da pesquisa anterior.", MODEL)
+        self.selection.after("navegador", {"etapa": "pagina_inspecionada", "pagina_atual": 4})
+        self.assertNotIn("pagina_de_resultados_verificada", self.selection.browser_evidence)
+        self.selection.after("navegador", {"etapa": "pagina_inspecionada", "pagina_atual": 5})
+        self.assertEqual(self.selection.verify_browser_answer("A página tem 55 itens."),
+                         "Página 5 dos resultados de pesquisa verificada.")
+
+        self.selection.begin("O que diz o segundo parágrafo da página atual?", MODEL)
+        self.selection.after("navegador", {"etapa": "conteudo_lido", "blocos": [{"paragrafo": 1}]})
+        self.assertNotIn("conteudo_lido", self.selection.browser_evidence)
+        self.selection.after("navegador", {"etapa": "conteudo_lido", "blocos": [{"paragrafo": 2}]})
+        self.assertIn("conteudo_lido", self.selection.browser_evidence)
+
+    def test_context_compaction_keeps_tools_available_for_a_long_workflow(self):
+        self.web.browser.status = Mock(return_value={"aba": "1", "dominio": "example.org"})
+        self.web.browser.browse = Mock(side_effect=lambda action, offset, **_: {
+            "etapa": "conteudo_lido", "blocos": [{"indice": offset, "texto": "Conteúdo verificado " * 28}],
+            "proximo": offset + 1,
+        })
+
+        def model_response(_model, messages, definitions):
+            reads = [message for message in messages if message["role"] == "tool"]
+            if reads:
+                self.assertIn("blocos", reads[-1]["content"])
+            index = self.web.browser.browse.call_count
+            if index == 8:
+                return ChatResponse({"role": "assistant", "content": "Síntese da página."}, {})
+            self.assertIn("navegador", {tool["name"] for tool in definitions})
+            args = {"action": "read", "offset": index}
+            call = {"function": {"name": "navegador", "arguments": args}}
+            return ChatResponse({"role": "assistant", "content": "", "tool_calls": [call]}, {})
+
+        self.client.chat.side_effect = model_response
+        result = self.agent.interact(InteractionRequest("Resuma a página aberta."), MODEL)
+        self.assertEqual(result.state, "completed")
+        self.assertEqual(self.web.browser.browse.call_count, 8)
+
+    def test_unresolved_source_read_returns_to_public_discovery(self):
+        self.selection.begin("Pesquise a versão estável da biblioteca e consulte a documentação oficial.", MODEL)
+        self.selection.enable("leitura")
+        args = {"reference": "https://example.org/releases"}
+        result = self.agent._execute("ler_pagina", args, set(), allowed=self.selection.enabled_tools())
+        self.assertEqual(result["recuperacao"], "descobrir_fonte")
+        self.selection.after("ler_pagina", result, args)
+        self.assertIn("pesquisar_aprofundado", self.selection.enabled_tools())
+        self.assertNotIn("ler_pagina", self.selection.enabled_tools())
+        self.selection.after("pesquisar_aprofundado", {"fontes_extraidas": [{"id": "wf0"}]})
+        self.assertIn("ler_pagina", self.selection.enabled_tools())
+
+    def test_validated_search_reference_survives_context_clear(self):
+        self.web.browser.status = Mock(return_value={"aba": "1", "dominio": "example.org"})
+        self.web.begin("Pesquise gatos no navegador.", MODEL)
+        target = "https://example.org/search?q=gatos"
+        self.web.remember_browser_search({"url": target, "titulo": "Resultados"})
+        newer = "https://example.org/search?q=plantas"
+        self.web.remember_browser_search({"url": newer, "titulo": "Resultados de plantas"})
+        self.agent.context.clear()
+        self.selection.begin("Acesse a quinta página dos resultados da pesquisa anterior.", MODEL)
+        self.assertEqual(self.web.resolve(target, browser=True), target)
+        searches = self.web.operational_snapshot()["pesquisas_no_navegador"]
+        self.assertEqual([(item["aba"], item["url"]) for item in searches], [("1", newer), ("1", target)])
+        with self.assertRaises(ToolError):
+            self.web.resolve("https://example.org/search?q=outro", browser=True)
+
+
+@unittest.skipUnless(os.getenv("BROWSER_INTEGRATION") == "1", "Chromium opcional")
+class BrowserWebContinuationTest(OperationalFixture):
+    def test_results_pagination_and_article_read_with_history_cleared(self):
+        def response(path):
+            if path == "/article":
+                return "text/html", """<title>Article</title><p>Sidebar</p><main><h1>Article</h1>
+                    <p>First paragraph</p><p hidden>Hidden paragraph</p><p>Verified second paragraph</p></main>"""
+            if path.startswith("/search?"):
+                return "text/html", """<title>Search</title><main><h1>Search results</h1>
+                    <h3><a href=/first>First</a></h3><h3><a href=/second>Second</a></h3>
+                    <h3><a href=/second>Duplicate</a></h3><h3><a href=/article>Third</a></h3>
+                    </main><nav><span aria-current=page>1</span><a href="/search?q=gatos&amp;page=5" aria-label="Page 5">5</a></nav>"""
+            return "text/html", """<title>Fixture</title><form role=search action=/search>
+                    <input type=search name=q aria-label=Search></form>"""
+
+        origin = self.serve(response)
+        self.permissions._confirm.return_value = True
+        self.agent.respond(f"Abra {origin}/ no navegador controlado.", MODEL)
+        self.assertIn("verificada", self.agent.respond("Agora pesquise gatos.", MODEL))
+        self.agent.context.clear()
+        self.web.begin("Confira os resultados anteriores.", MODEL)
+        browser = self.web.browser
+        results = browser.browse("inspect", kind="results", offset=2)
+        self.assertEqual([(row["ordem"], row["texto"]) for row in results["elementos"]], [(3, "Third")])
+        pagination = browser.browse("inspect", kind="pagination")
+        self.assertEqual(pagination["pagina_atual"], 1)
+        page_five = next(row for row in pagination["elementos"] if row.get("label") == "Page 5")
+        result = self.registry.execute("interagir_pagina", {"action": "click", "element": page_five["id"]},
+                                       self.selection.extra, self.permissions)
+        self.assertEqual(result["etapa"], "pagina_carregada")
+        self.assertIn("page=5", result["url"])
+        with self.assertRaises(ToolError):
+            browser.elements.get(browser.current, results["elementos"][0]["id"])
+
+        row = browser.browse("inspect", kind="results", offset=2)["elementos"][0]
+        self.registry.execute("interagir_pagina", {"action": "click", "element": row["id"]},
+                              self.selection.extra, self.permissions)
+        self.agent.context.clear()
+        call = {"function": {"name": "navegador", "arguments": {"action": "read", "paragraph": 2}}}
+        self.client.chat.side_effect = [
+            ChatResponse({"role": "assistant", "content": "", "tool_calls": [call]}, {}),
+            ChatResponse({"role": "assistant", "content": "Verified second paragraph"}, {}),
+        ]
+        result = self.agent.interact(InteractionRequest("O que diz o segundo parágrafo da página atual?"), MODEL)
+        self.assertEqual(result.state, "completed")
+        block, = result.results[0]["result"]["blocos"]
+        self.assertEqual((block["paragrafo"], block["texto"]), (2, "Verified second paragraph"))
+
+
+    def test_playback_checks_the_selected_result_and_actual_player_state(self):
+        import io
+        import wave
+
+        stream = io.BytesIO()
+        with wave.open(stream, "wb") as audio:
+            audio.setparams((1, 1, 8000, 0, "NONE", "not compressed"))
+            audio.writeframes(b"\x80" * 80000)
+
+        def response(path):
+            if path == "/audio.wav":
+                return "audio/wav", stream.getvalue()
+            if path == "/player":
+                return "text/html", """<title>Player</title><main><h1>Terceiro vídeo</h1>
+                    <audio src=/audio.wav></audio>
+                    <button onclick="document.querySelector('audio').play()">Reproduzir</button></main>"""
+            return "text/html", """<title>Resultados</title><main><h1>Resultados</h1>
+                <h3><a href=/first>Primeiro vídeo</a></h3><h3><a href=/second>Segundo vídeo</a></h3>
+                <h3><a href=/player>Terceiro vídeo</a></h3></main>"""
+
+        origin = self.serve(response)
+        self.agent.respond(f"Abra {origin}/ no navegador controlado.", MODEL)
+        self.permissions._confirm.return_value = True
+
+        def reply(_model, _messages, _definitions):
+            stage = self.client.chat.call_count
+            if stage == 1:
+                name, args = "navegador", {"action": "inspect", "kind": "results", "offset": 2}
+            elif stage == 2:
+                target, = self.selection.candidate_video_ids
+                name, args = "interagir_pagina", {"action": "click", "element": target}
+            elif stage == 3:
+                name, args = "navegador", {"action": "inspect", "kind": "media"}
+            elif stage == 4:
+                target = next(key for key, item in self.web.browser.elements.items.items()
+                              if item.data["texto"] == "Reproduzir")
+                name, args = "interagir_pagina", {"action": "click", "element": target}
+            elif stage == 5:
+                name, args = "navegador", {"action": "inspect", "kind": "media"}
+                self.web.browser.current.wait_for_function("!document.querySelector('audio').paused")
+            else:
+                return ChatResponse({"role": "assistant", "content": "Reprodução confirmada."}, {})
+            call = {"function": {"name": name, "arguments": args}}
+            return ChatResponse({"role": "assistant", "content": "", "tool_calls": [call]}, {})
+
+        self.client.chat.side_effect = reply
+        result = self.agent.interact(InteractionRequest("Dê play no terceiro vídeo da pesquisa anterior."), MODEL,
+                                     confirm=lambda _: Decision.APPROVE)
+        self.assertEqual(result.state, "completed", result.text)
+        self.assertFalse(result.results[2]["result"]["midia"][0]["reproduzindo"])
+        self.assertTrue(result.results[4]["result"]["midia"][0]["reproduzindo"])
+
+
+        self.web.remember_browser_search({"url": origin + "/", "titulo": "Resultados"})
+        self.agent.context.clear()
+        self.client.chat.reset_mock(side_effect=True)
+        result = self.agent.interact(InteractionRequest("Dê play no terceiro vídeo da pesquisa anterior."), MODEL,
+                                     confirm=lambda _: Decision.APPROVE)
+        self.assertEqual(result.state, "completed", result.text)
+        self.assertEqual(result.results[-1]["result"]["etapa"], "reproducao_verificada")
+        self.client.chat.assert_not_called()

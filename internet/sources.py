@@ -13,6 +13,10 @@ CITATION = re.compile(r"\[(w[0-9a-f]+|[0-9]+)\]")
 HTTP_URL = re.compile(r'https?://[^\s<>\])"]+')
 
 
+class SourceDiscoveryRequired(ToolError):
+    pass
+
+
 class WebRepository:
     def __init__(self, sessions):
         self.sessions = sessions

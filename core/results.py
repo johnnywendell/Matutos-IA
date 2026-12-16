@@ -2,11 +2,11 @@ import json
 
 from .context import size
 
-IDENTITY = {"id", "url", "titulo", "estado", "estado_execucao", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida", "ferramenta", "message_id", "role", "content", "arquivo_id"}
+IDENTITY = {"id", "url", "titulo", "estado", "estado_execucao", "pagina", "proximo", "captura", "arquivo", "erro", "ok", "projeto", "versao_estavel_confirmada", "etapa", "geracao", "campo", "controle", "proximo_elemento", "estado_carregamento", "contagens", "motivo", "recuperacao", "pista_visual", "referencia_visual", "encontrado", "acao_sugerida", "ferramenta", "message_id", "role", "content", "arquivo_id", "ordem", "paragrafo", "tipo", "indice", "continuacao", "rel", "atual", "reproduzindo", "segundos", "pagina_atual", "controle_acionado"}
 ELEMENT = {"id", "href", "tag", "tipo", "role", "label", "placeholder", "name", "html_id", "form_action", "form_method", "disabled", "editavel"}
 EXACT = {"id", "href", "url", "form_action", "campo", "sha256"}
 DETAIL = {"texto", "trecho", "descricao", "analise", "stdout", "stderr"}
-KEYS = {"fonte", "fontes", "fontes_extraidas", "resultados", "linhas", "elementos", "paginas", "mensagens"}
+KEYS = {"fonte", "fontes", "fontes_extraidas", "resultados", "linhas", "elementos", "blocos", "midia", "paginas", "mensagens"}
 
 
 def execution_result(result):

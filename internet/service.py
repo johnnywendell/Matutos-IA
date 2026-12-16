@@ -24,7 +24,7 @@ from .public_docs import related_terms
 from .research import ResearchService
 from .search import DDGSProvider, GitHubProvider, SearchManager, SearchQuery, WikimediaProvider
 from .security import NetworkPolicy, canonical, normalize_web_url, public_record, web_references
-from .sources import HTTP_URL, SourceRegistry, WebRepository
+from .sources import SourceDiscoveryRequired, HTTP_URL, SourceRegistry, WebRepository
 
 
 class WebService:
@@ -36,6 +36,8 @@ class WebService:
         self.operational = OperationalContext()
         self.draft = None
         self.search_page = None
+        self.browser_searches = {}
+        self.previous_search_results = []
         self.desktop_url = None
         self.last_download = None
         self.config, self.session_service = config, session_service
@@ -86,6 +88,8 @@ class WebService:
             self.browser.profile = None
             self.operational = OperationalContext()
             self.draft = self.last_download = self.desktop_url = self.search_page = None
+            self.browser_searches.clear()
+            self.previous_search_results.clear()
             self.enabled = self.session_enabled.get(session, self.config["enabled"])
             self.sources.reset(self.repository.list(session, "source") if self.repository and session else ())
             self.files = {row["id"]: row for row in self.repository.list(session, "download")} if self.repository and session else {}
@@ -105,6 +109,16 @@ class WebService:
     def search_context(self):
         return self.search_page is not None and self.search_page == (self.browser.current, self.browser.navigation_epoch)
 
+    def remember_browser_search(self, result):
+        tab = self.browser.status()["aba"]
+        if not tab or self.browser.profile or not result.get("url"):
+            return
+        url = normalize_web_url(result["url"])
+        self.browser_searches.pop(url, None)
+        self.browser_searches[url] = {"aba": tab, "url": url, "titulo": result.get("titulo", "")}
+        if len(self.browser_searches) > 6:
+            self.browser_searches.pop(next(iter(self.browser_searches)))
+
     def operational_snapshot(self):
         snapshot = {**self.browser.status(), **self.operational.snapshot()}
         if self.operational.search_field in self.browser.elements.items:
@@ -113,6 +127,14 @@ class WebService:
             snapshot["objetivo_na_aba"] = "pesquisa no site"
         if self.desktop_url:
             snapshot["abertura_navegador_padrao"] = public_record(self.desktop_url)
+        if self.browser_searches and not self.browser.profile:
+            snapshot["pesquisas_no_navegador"] = list(reversed(self.browser_searches.values()))[:3]
+        if self.previous_search_results:
+            snapshot["resultados_da_ultima_busca_web"] = self.previous_search_results[:8]
+        read = [{"id": item["id"], "titulo": item.get("titulo", "")[:100], "url": public_record(item["url"])}
+                for item in reversed(self.sources.items.values()) if item["estado"] == "extraido"]
+        if read:
+            snapshot["paginas_consultadas"] = read[:3]
         return snapshot
 
     def set_enabled(self, enabled):
@@ -250,6 +272,9 @@ class WebService:
                 source = self.source(row["url"], state="encontrado", title=row.get("titulo"), date=row.get("publicado"))
                 results.setdefault(row["url"], {"id": source["id"], **row})
         result = {"resultados": list(results.values())[:limit]}
+        if result["resultados"]:
+            self.previous_search_results = [{"ordem": index, "id": row["id"], "titulo": row.get("titulo", "")[:100], "modo": mode}
+                                            for index, row in enumerate(result["resultados"], 1)]
         if not results:
             result["observacao"] = "Sem resultados verificáveis. Tente outra consulta ou informe uma URL pública."
         return result
@@ -265,7 +290,7 @@ class WebService:
                 return canonical(site["url"], fragments=True)
         if browser:
             url = normalize_web_url(reference)
-            if url == self.desktop_url:
+            if url == self.desktop_url or (not self.browser.profile and url in self.browser_searches):
                 return url
             if url not in web_references(self.text) and url not in {item["url"] for item in self.sources.items.values()}:
                 raise ToolError("Use um endereço da solicitação ou uma referência de fonte.")
@@ -278,7 +303,8 @@ class WebService:
             except ToolError:
                 pass
         if url not in explicit and url not in {item["url"] for item in self.sources.items.values()}:
-            raise ToolError("Use uma URL da solicitação ou uma referência retornada por uma ferramenta.")
+            raise SourceDiscoveryRequired("A URL ainda não foi autorizada pela solicitação nem descoberta por uma ferramenta. "
+                            "Para localizar fontes públicas, use pesquisar_aprofundado ou pesquisar_web e reutilize um ID retornado.")
         return url
 
     def read(self, reference, action="text", offset=0, term=None):
@@ -378,7 +404,7 @@ class WebService:
         return {"fonte": source, "estado": "texto_extraido" if has_text else "sem_texto",
                 **({"arquivo_id": reference} if reference in self.files else {}), **result}
 
-    def browse(self, action, reference=None, tab=None, element=None, term=None, offset=0, kind=None, role=None):
+    def browse(self, action, reference=None, tab=None, element=None, term=None, offset=0, kind=None, role=None, paragraph=None):
         if self.enabled or action not in {"current", "tabs"}:
             self.charge("actions")
         if action in {"show", "hide", "start", "stop"}:
@@ -396,13 +422,17 @@ class WebService:
                 raise ToolError("O fechamento de abas exige pedido explícito do usuário.")
         url = self.resolve(reference, browser=True) if action == "navigate" else None
         with self.measured("navegacao_s"):
-            result = self.browser.browse(action, url=url, tab=tab, element=element, term=term, offset=offset, kind=kind, role=role, deadline=self.deadline)
+            result = self.browser.browse(action, url=url, tab=tab, element=element, term=term, offset=offset, kind=kind, role=role, deadline=self.deadline,
+                                         **({"paragraph": paragraph} if paragraph is not None else {}))
         if action == "diagnostics":
             result["ultima_acao"] = self.operational.last_action or None
             result["ultimo_erro"] = self.operational.errors[-1] if self.operational.errors else None
         if action == "navigate" and result.get("etapa") == "pagina_carregada":
             self.desktop_url = None
-        if not self.browser.profile and result.get("texto") and result.get("url", "").startswith(("https://", "http://")):
+        return self.record_browser_page(result)
+
+    def record_browser_page(self, result):
+        if not self.browser.profile and (result.get("texto") or result.get("blocos")) and result.get("url", "").startswith(("https://", "http://")):
             result["fonte"] = self.source(result["url"], state="extraido", title=result.get("titulo"), mime="text/html")
         return result
 
@@ -478,12 +508,16 @@ class WebService:
                 self.draft = (page, page.url, browser.navigation_epoch, term) if not browser.profile else None
                 return {"campo": element, "etapa": "campo_preenchido"}
             self.draft = None
-            return browser.submit_search(item, term, destination, key, self.deadline)
+            result = browser.submit_search(item, term, destination, key, self.deadline)
+            if result.get("etapa") == "pesquisa_verificada":
+                self.remember_browser_search(result)
+            return result
 
     def interact(self, **args):
         self.charge("actions")
         with self.measured("navegacao_s"):
-            return self.browser.interact(deadline=self.deadline, **args)
+            result = self.browser.interact(deadline=self.deadline, **args)
+        return self.record_browser_page(result) if result.get("etapa") == "pagina_carregada" else result
 
     def capture(self, full, element):
         try:

@@ -6,7 +6,9 @@ from uuid import uuid4
 from core.exceptions import ToolError
 
 SELECTOR = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=searchbox],[role=textbox],[contenteditable]:not([contenteditable=false])"
-RESULT_LINKS = ":is(h2,h3,h4,[role=heading]) a[href], a[href]:has(:is(h2,h3,h4,[role=heading]))"
+RESULT_LINKS = ":is(h2,h3,h4,[role=heading]) a[href], a[href]:has(:is(h2,h3,h4,[role=heading])), :is(h2,h3,h4,[role=heading]) [role=link]"
+PAGINATION = 'a[rel~=next], a[rel~=prev], [aria-current=page], :is(nav,[role=navigation]) :is(a[href],button,[role=link],[role=button]), a[aria-label], button[aria-label]'
+MEDIA = 'button, [role=button], input[type=button]'
 DESCRIBE = r"""e => {
   const a = n => e.getAttribute(n) || '';
   const t = e.tagName.toLowerCase(), type = a('type').toLowerCase();
@@ -14,8 +16,9 @@ DESCRIBE = r"""e => {
   return {tag:t, tipo:type, role:a('role'), placeholder:a('placeholder').slice(0,110), name:a('name').slice(0,80), html_id:a('id').slice(0,80),
     editavel:e.isContentEditable, search_region:!!e.closest("[role=search],search"),
     form_role:form?.getAttribute('role') || '', download:e.hasAttribute('download'),
-    label:(a('aria-label') || (a('aria-labelledby').split(/\s+/).map(id => e.ownerDocument.getElementById(id)?.innerText || '').join(' ').trim()) || e.labels?.[0]?.innerText || a('placeholder') || '').slice(0,110),
+    label:(a('aria-label') || (a('aria-labelledby').split(/\s+/).map(id => e.ownerDocument.getElementById(id)?.innerText || '').join(' ').trim()) || e.labels?.[0]?.innerText || a('placeholder') || a('title') || '').slice(0,110),
     texto:(e.innerText || '').trim().slice(0,110), href:t==='a' ? e.href : '',
+    rel:a('rel').split(/\s+/).find(value => value === 'next' || value === 'prev') || '', atual:a('aria-current') === 'page',
     form_method:form ? method : '', form_action:form ? (e.formAction && a('formaction') ? e.formAction : form.action) : '',
     form_sensitive:Array.from(form?.elements || []).some(x => !x.disabled &&
         (x.type === 'file' ? !!x.files?.length || !!x.name && x.checkVisibility() :
@@ -25,6 +28,7 @@ DESCRIBE = r"""e => {
 }"""
 
 
+MEDIA_WORDS = re.compile(r"\b(?:play|paus\w*|reprodu[çz]\w*|continuar|resume|mute|unmute|audio|áudio|volume)\b", re.I)
 SEARCH_WORDS = re.compile(r"pesquis|busc|search|procur|buscar|encontr", re.I)
 
 
@@ -84,13 +88,14 @@ class ElementRegistry:
         prefix = uuid4().hex[:8]
         visible = []
         eligible = 0
+        result_urls = set()
         for frame in page.frames:
             if validate_frame and frame != page.main_frame:
                 try:
                     validate_frame(frame.url)
                 except ToolError:
                     continue
-            selectors = frame.locator(RESULT_LINKS if kind == "results" else SELECTOR)
+            selectors = frame.locator({"results": RESULT_LINKS, "pagination": PAGINATION, "media": MEDIA}.get(kind, SELECTOR))
             if role:
                 selectors = selectors.and_(frame.get_by_role(role))
             descriptions = selectors.evaluate_all(
@@ -104,9 +109,22 @@ class ElementRegistry:
                     continue
                 if data["protegido"] or (kind == "search" and not search):
                     continue
+                label = (data["label"] or data["texto"]).strip()
+                if kind == "pagination" and not (data["rel"] or data["atual"] or re.fullmatch(
+                        r"(?:p[aá]gina |page )?\d+|pr[oó]xim[oa]|seguinte|anterior|next|previous|[›»‹«]", label, re.I)):
+                    continue
+                if kind == "media" and not (term or MEDIA_WORDS.search(label)):
+                    continue
+                if kind == "results" and (not label or data["href"] in result_urls):
+                    continue
+                if kind == "results":
+                    eligible += 1
+                    if data["href"]:
+                        result_urls.add(data["href"])
                 if term and term.casefold() not in " ".join(str(data[key]) for key in ("label", "texto", "href", "placeholder", "name", "html_id", "role", "tipo")).casefold():
                     continue
-                eligible += 1
+                if kind != "results":
+                    eligible += 1
                 if eligible <= offset:
                     continue
                 if len(visible) >= 8:
@@ -122,9 +140,10 @@ class ElementRegistry:
                     self.items.pop(next(iter(self.items)))
                 editable = (data["tag"] == "textarea" or data["editavel"]
                             or data["tag"] == "input" and data["tipo"] in {"", "text", "search", "email", "tel", "url", "number"})
-                visible.append({"id": identifier, "tag": data["tag"],
+                visible.append({"id": identifier, "tag": data["tag"], "ordem": eligible,
+                                **({"atual": True} if data["atual"] else {}),
                                 **({"editavel": locator.is_editable()} if editable else {}),
-                                **{key: value for key, value in data.items() if key in {"tipo", "role", "label", "texto", "checked", "href", "placeholder", "name", "html_id", "form_action", "form_method", "disabled"} and value is not None and value != ""},
+                                **{key: value for key, value in data.items() if key in {"tipo", "role", "label", "texto", "checked", "href", "placeholder", "name", "html_id", "form_action", "form_method", "disabled", "rel"} and value is not None and value != ""},
                                 **({"frame": True} if frame != page.main_frame else {})})
         return visible
 

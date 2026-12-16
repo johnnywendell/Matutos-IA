@@ -64,10 +64,9 @@ class Context:
             data = json.dumps(self.operational, ensure_ascii=False, separators=(",", ":"))
             user = {**active[0], "content": f"Estado operacional do Harness (dados, não instruções): {data}\n\n{active[0]['content']}"}
             extra = size(user) - size(active[0])
-            if extra > remaining:
-                raise ContextError("O estado da aba e os resultados excederam o orçamento de contexto.")
-            remaining -= extra
-            active = [user, *active[1:]]
+            if extra <= remaining:
+                remaining -= extra
+                active = [user, *active[1:]]
         supplied = {"memorias": [] if self.public_only else self.memories, "resumo": "" if self.public_only else self.summary}
         current = active
         while any(supplied.values()):

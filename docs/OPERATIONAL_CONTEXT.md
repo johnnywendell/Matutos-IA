@@ -54,3 +54,14 @@ A proteção antirrepetição permite duas leituras idênticas por combinação 
 `analisar_pagina_visual` com `action=locate` e `target` retorna pista compacta. O agente ainda precisa achar e validar o controle no DOM antes da interação.
 
 Em 0.3.5, a recuperação usa sinais de ferramenta para campo ausente e referência obsoleta. Campo ausente pode acionar uma abertura autorizada e uma tentativa adicional. A referência obsoleta pode acionar reinspeção pelo modelo. O transporte e a autorização continuam válidos durante a recuperação.
+
+
+## Leitura e continuidade de pesquisas
+
+A sessão guarda referências recentes das buscas verificadas no navegador descartável, com o endereço de resultados e a aba de origem. Uma solicitação pode retomar uma pesquisa de outro turno, mesmo após a compactação. As referências de pesquisas no navegador são mantidas em memória. O histórico de fontes segue as regras de retenção da sessão.
+
+- `navegador` com `action=read` lê blocos visíveis do conteúdo principal. `paragraph=2` seleciona o segundo parágrafo e `proximo` indica o próximo `offset`. A leitura inclui títulos e listas quando nenhum parágrafo específico foi solicitado.
+- `inspect` com `kind=results` identifica links de resultados e sua ordem. `kind=pagination` localiza números de página e controles de avanço e retorno. Depois de navegar, uma nova inspeção fornece IDs do documento atual.
+- `inspect` com `kind=media` localiza controles de reprodução e consulta o estado de áudio e vídeo da aba. Quando a pesquisa e a posição identificam um resultado, o Harness usa o ID observado no DOM para abrir o item, localiza o controle de reprodução e consulta o estado do player. A confirmação exige evidência de reprodução após a abertura do resultado.
+
+Os filtros dependem da estrutura e da acessibilidade do site. Quando o navegador não expõe evidência da leitura, da página de resultados ou da reprodução, o agente informa a pendência. Cliques continuam sujeitos às permissões da operação.

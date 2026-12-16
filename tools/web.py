@@ -17,6 +17,22 @@ QUERIES = {"type": "array", "items": SHORT, "maxItems": 4}
 CLOSE_BROWSER = re.compile(r"\b(?:feche|encerre|fechar|encerrar)\s+(?:o\s+)?navegador (?:controlado|do assistente)\s*[.!?]*$", re.I)
 
 
+PLAY_LABEL = re.compile(r"^(?:play(?: video)?|reproduzir(?: v[ií]deo)?|iniciar reprodu[çc][ãa]o)(?:\s*\([^)]+\))?\s*$", re.I)
+ORDINALS = {"primeir": 1, "segund": 2, "terceir": 3, "quart": 4, "quint": 5, "sext": 6, "s[eé]tim": 7,
+            "oitav": 8, "non": 9, "d[eé]cim": 10}
+ORDINAL = r"(?:\d{1,4}[ªº°]?|(?:" + "|".join(ORDINALS) + r")[oa])"
+
+
+def requested_position(text, item):
+    match = re.search(r"\b(" + ORDINAL + r")\s+" + item + r"\b|\b" + item + r"\s+(" + ORDINAL + r")(?!\w)", text, re.I)
+    if not match:
+        return None
+    position = (match[1] or match[2]).lower().rstrip("ªº°")
+    if position.isdecimal():
+        return int(position) or None
+    return next(number for word, number in ORDINALS.items() if re.fullmatch(word + "[oa]", position))
+
+
 def choices(*values):
     return {"type": "string", "enum": list(values)}
 
@@ -64,9 +80,9 @@ def tools_for(web, selector):
              web.read, "web_read", Risk.WEB, Policy.ALLOW),
         Tool("consultar_fontes", "Lista referências recentes desta sessão.",
              object_schema({}), lambda: {"fontes": list(web.sources.items.values())[-5:]}, "web_read", Risk.READ, Policy.ALLOW),
-        Tool("navegador", "Controla abas do navegador gerenciado para inspeção e interação. Para apenas abrir um site para o usuário, use abrir_site. inspect filtra controles e diagnostics mostra falhas.",
-             object_schema({"action": choices("start", "stop", "navigate", "inspect", "new", "switch", "close_tab", "tabs", "back", "forward", "reload", "scroll", "find", "tables", "current", "diagnostics"),
-                            "reference": STR, "tab": SHORT, "element": SHORT, "term": SHORT, "offset": NUM, "kind": choices("search", "search_controls", "results"),
+        Tool("navegador", "Navega em abas controladas. read lê parágrafos (paragraph começa em 1 e offset segue proximo). inspect: results ordena links, pagination acha páginas, media verifica reprodução. Reinspecione após navegar.",
+             object_schema({"action": choices("start", "stop", "navigate", "inspect", "new", "switch", "close_tab", "tabs", "back", "forward", "reload", "scroll", "find", "read", "tables", "current", "diagnostics"),
+                            "reference": STR, "tab": SHORT, "element": SHORT, "term": SHORT, "offset": NUM, "paragraph": NUM, "kind": choices("search", "search_controls", "results", "pagination", "media"),
                             "role": choices("button", "link", "searchbox", "textbox", "combobox", "checkbox", "menuitem", "tab")}, ("action",)),
              web.browse, "browser", Risk.WEB, Policy.ALLOW, prepare=prepare_browser),
         Tool("interagir_pagina", "Interage por ID válido da aba. Links documentais reconhecidos permitem leitura pública; outros cliques e formulários exigem autorização.",
@@ -124,6 +140,21 @@ class WebSelection:
         on_page = bool(re.search(r"\b(?:nessa|nesta) (?:página|aba)|página atual|(?:neste|nesse|no mesmo) site\b", text, re.I))
         closing = re.fullmatch(r"\s*feche (?:a|esta) aba(?:\s+(\d+))?[.!]?\s*", text, re.I)
         show_results = bool(re.search(r"\b(?:mostr[ae]|list[ae]|exib[ae])\b.*\b(?:resultados|títulos)\b", text, re.I))
+        self.page_read = bool(re.search(r"\b(?:par[áa]grafo|resum[aoei]\w*|s[ií]ntese|analise|avalie|texto|conte[úu]do|(?:o que|quais dados)\s+(?:diz|est[áa]|consta|mostra))\b", text, re.I)
+                              and re.search(r"\b(?:p[áa]gina|artigo|aba|wikipedia|wikip[ée]dia|site)\b", text, re.I))
+        self.video_position = requested_position(text, r"v[ií]deo")
+        self.playback = bool(re.search(r"\b(?:play|reprodu[çz]\w*|toque)\b", text, re.I)
+                             and re.search(r"\b(?:v[íi]deos?|[áa]udio|player)\b", text, re.I))
+        result_target = r"(?:p[áa]gina|resultado|v[ií]deo|link)"
+        self.result_navigation = bool(requested_position(text, result_target) or re.search(
+            r"\b(?:pr[óo]xim[oa]|[úu]ltim[oa])\s+" + result_target +
+            r"\b|\b" + result_target + r"s?\s+(?:anterior(?:es)?|pr[óo]xim[oa])\b", text, re.I))
+        self.paragraph = requested_position(text, r"par[áa]grafo") if self.page_read else None
+        self.result_page = (requested_position(text, r"p[áa]gina") if self.result_navigation and
+                            not (self.page_read or self.playback) and re.search(r"pesquisa|resultados", text, re.I) else None)
+        self.web_continuation = bool((self.page_read or self.playback or self.result_navigation) and (
+            status["aba"] or web.desktop_url or web.browser_searches or web.previous_search_results
+            or self.page_read and (reference or web.sources.items)))
         continuation = bool(status["aba"] or web.desktop_url) and (operation or on_page or closing or show_results
                         or web.search_context() and re.match(r"\s*(?:informe|insira|coloque)\b", text, re.I))
         search_field = bool(re.search(r"(?:campo|barra|caixa|interface) (?:de )?(?:pesquisa|busca)", text, re.I))
@@ -131,7 +162,7 @@ class WebSelection:
         if re.search(r"navegador padrão|navegador pessoal", text, re.I):
             self.desktop_open = True
             return None
-        controlled = bool(visual or re.search(r"navegador (?:controlado|do assistente|aberto)|elementos da página|campo de pesquisa|barra de pesquisa", text, re.I)
+        controlled = bool(self.web_continuation or visual or re.search(r"navegador (?:controlado|do assistente|aberto)|elementos da página|campo de pesquisa|barra de pesquisa", text, re.I)
                           or search_field or reference and (re.search(r"\b(?:abr[ae]|acess[ae]|acessar|entr[ae])\b.*\b(?:pesquis|busqu|procur|cliqu|naveg)", text, re.I)
                                             or any(re.search(r"\b(?:n[ao]|em)\s+" + re.escape(alias) + r"(?!\w)", text, re.I)
                                                    for site in sites for alias in site["aliases"])
@@ -160,6 +191,29 @@ class WebSelection:
             action = "analyze" if re.search(r"analise|descreva|visualment|layout|cores|modelo visual", text, re.I) else "capture"
             return [("analisar_pagina_visual", {"action": action, "full": bool(re.search(r"completa|inteira", text, re.I))},
                      "análise visual" if action == "analyze" else "captura")]
+        if self.web_continuation:
+            current_url = web.browser.current.url if web.browser.current else None
+            if not (self.playback and self.video_position) or self.page_read or web.browser.profile:
+                return []
+            if re.search(r"\b(?:e|depois|em seguida)\s+(?:volte|avance|abra|acesse|clique|leia|mostre|liste|selecione)\b", text, re.I):
+                return []
+            if reference:
+                domain = (urlsplit(reference).hostname or "").removeprefix("www.")
+                searches = {url: item for url, item in web.browser_searches.items()
+                            if (urlsplit(url).hostname or "").removeprefix("www.") == domain}
+            else:
+                searches = web.browser_searches
+            search = searches.get(current_url)
+            if not search and len(searches) == 1:
+                search = next(iter(searches.values()))
+            if search:
+                if current_url != search["url"]:
+                    plan = [step("navigate", "pesquisa anterior aberta", reference=search["url"])]
+                return [*plan,
+                        step("inspect", "resultado localizado", kind="results", offset=self.video_position - 1),
+                        ("interagir_pagina", {"action": "click", "element": "@result"}, "resultado aberto"),
+                        step("inspect", "player inspecionado", kind="media")]
+            return []
         if reference and re.search(r"abr[ae]|acess[ae]|acessar|entr[ae]|faça|fazer uma pesquisa|pesquise|busque|procura|procure|navegue", text, re.I):
             plan.append(step("navigate", "página carregada", reference=reference))
         fill = re.search(r"\b(?:escreva|digit[ae]|preencha|insira|coloque)\s+(.+)$", text, re.I)
@@ -207,11 +261,12 @@ class WebSelection:
             alternatives = [item["id"] for item in web.browser.list_tabs() if not item["atual"]]
             if len(alternatives) == 1:
                 return [step("switch", "aba selecionada", tab=alternatives[0])]
-        if show_results:
+        if show_results and not re.search(r"\b(?:clique|abra|acesse|leia|resuma|selecione)\b", text, re.I):
             return [*plan, step("inspect", "resultados exibidos", kind="results")]
         for pattern, action in ((r"\bvolt[ae]\b", "back"), (r"avance", "forward"), (r"\brole\b", "scroll"),
                                 (r"página atual", "current"), (r"recarregue|atualiza", "reload")):
-            if re.search(pattern, text, re.I):
+            if re.fullmatch(r"\s*(?:agora\s+)?(?:mostre a |consulte a )?(?:" + pattern +
+                            r")(?: a página| para a página anterior| uma página)?[.!?]?\s*", text, re.I):
                 return [*plan, step(action, "página consultada")]
         secondary = re.search(r"\b(?:clique|selecione|inspecione|localize|navegue|role|extraia|encontre|mostre|leia|feche|tutorial|e)\b", text, re.I)
         return plan if plan and re.search(r"\b(?:abr[ae]|acess[ae]|entr[ae])\b", text, re.I) and not secondary else []
@@ -219,15 +274,20 @@ class WebSelection:
     def begin(self, text, model):
         self.groups.clear()
         self.finished_research = False
+        self.need_source_discovery = False
         self.web.begin(text, model)
         self.is_public_task = self.web.public_scope
         self.model_search = False
         self.desktop_open = False
         plan = self.browser_plan(text)
         self.search_opener = None
+        self.selected_result = None
+        self.play_control = None
         self.recovering = False
         self.desktop_transition = False
         self.browser_evidence = set()
+        self.candidate_video_ids = set()
+        self.opened_requested_video = False
         self.browser_task = plan is not None
         if self.browser_task and (any(step[0] == "pesquisar_no_site" for step in plan)
                                   or re.search(r"(?:campo|barra|caixa) de (?:pesquisa|busca)", text, re.I)):
@@ -245,6 +305,12 @@ class WebSelection:
                     self.browser_requirement = evidence
                     break
         if self.browser_task:
+            if self.web_continuation:
+                self.browser_requirement = ("reproducao_verificada" if self.playback else
+                                            "conteudo_lido" if self.page_read else
+                                            "pagina_de_resultados_verificada" if self.result_page else "pagina_carregada")
+                if self.page_read:
+                    self.groups.add("web_read")
             self.web.public_scope = True
             if not plan or self.model_search:
                 references = web_references(text)
@@ -266,7 +332,7 @@ class WebSelection:
                 self.web.operational.pending.append(("ler_pdf", {"reference": self.web.last_download}, "PDF lido"))
         if self.browser_task:
             self.groups.add("browser")
-            if not plan and re.search(r"acesse|acessar|abra|entre n[oa]", text, re.I):
+            if not plan and not self.web_continuation and re.search(r"acesse|acessar|abra|entre n[oa]", text, re.I):
                 self.groups.add("web_search")
             if re.search(r"captur|visual|screenshot", text, re.I):
                 self.groups.add("vision")
@@ -278,8 +344,10 @@ class WebSelection:
 
     def next_step(self):
         name, args, _ = self.web.operational.pending[0]
-        if args.get("element") == "@search_open":
-            return (name, {**args, "element": self.search_opener}) if self.search_opener else None
+        element = {"@search_open": self.search_opener, "@result": self.selected_result,
+                   "@play": self.play_control}.get(args.get("element"), args.get("element"))
+        if "element" in args:
+            return (name, {**args, "element": element}) if element else None
         return name, args
 
     def recover_browser(self, result):
@@ -309,7 +377,10 @@ class WebSelection:
         operational.recovery = {"etapas": operational.snapshot()["pendentes"], "concluidas": list(operational.completed),
                                 "erro": operational.errors[-1] if operational.errors else operational.recovery.get("erro", ""),
                                 "acao": args.get("action"),
-                                "orientacao": "Inspecione kind=search ou search_controls. Revalide o DOM antes de agir."}
+                                "orientacao": ("Use kind=results para localizar o resultado e kind=media para confirmar o player."
+                                               if self.playback else "Inspecione kind=search ou search_controls. Revalide o DOM antes de agir.")}
+        if self.playback:
+            self.browser_requirement = "reproducao_verificada"
         operational.pending.clear()
         operational.completed.clear()
         self.groups.add("vision")
@@ -331,6 +402,26 @@ class WebSelection:
                 self.replan_browser(operational.pending[-1][1])
                 return
             self.search_opener = matches[0]["id"]
+        if label == "resultado localizado":
+            self.selected_result = next((item["id"] for item in result.get("elementos", [])
+                                         if item.get("ordem") == self.video_position), None)
+            if not self.selected_result:
+                self.replan_browser(args)
+                return
+        if label == "resultado aberto" and result.get("etapa") != "pagina_carregada":
+            self.replan_browser(args)
+            return
+        if label in {"player inspecionado", "reprodução verificada"} and result.get("etapa") != "reproducao_verificada":
+            controls = [item["id"] for item in result.get("elementos", [])
+                        if not item.get("disabled") and PLAY_LABEL.search(item.get("label") or item.get("texto", ""))]
+            if label == "player inspecionado" and len(controls) == 1 and result.get("proximo_elemento") is None:
+                self.play_control = controls[0]
+                operational.pending.extend([
+                    ("interagir_pagina", {"action": "click", "element": "@play"}, "controle de reprodução acionado"),
+                    ("navegador", {"action": "inspect", "kind": "media"}, "reprodução verificada")])
+            else:
+                self.replan_browser(args)
+                return
         if label == "resultados exibidos" and not result.get("texto"):
             operational.errors[:] = ["A aba atual não exibe resultados reconhecidos."]
             return
@@ -371,6 +462,9 @@ class WebSelection:
         if result.get("paginas"):
             pages = "\n\n".join(item["texto"][:1000] for item in result["paginas"] if item.get("texto"))
             return self.web.sources.verify(pages or "O PDF foi aberto, mas as páginas consultadas não renderam texto.")
+        if result.get("etapa") == "reproducao_verificada" and self.playback:
+            title = result.get("titulo")
+            return self.web.sources.verify(f"Reprodução verificada{f' em {title}' if title else ''}.")
         label = operational.completed[-1].capitalize()
         detail = result.get("titulo") or result.get("controle") or result.get("captura")
         answer = f"{label}. " + (detail + ". " if detail else "") + (result.get("url") or "")
@@ -394,6 +488,10 @@ class WebSelection:
         if self.browser_requirement and self.browser_requirement not in self.browser_evidence:
             detail = self.web.operational.errors[-1] if self.web.operational.errors else "A etapa solicitada ficou pendente."
             return self.with_transition("O navegador não confirmou a conclusão da operação. " + detail)
+        if self.result_page and self.browser_requirement == "pagina_de_resultados_verificada" and not re.search(
+                r"\b(?:e|depois|em seguida)\s+(?:abra|acesse|clique|leia|mostre|liste|selecione|extraia|compare)\b",
+                self.web.text, re.I):
+            content = f"Página {self.result_page} dos resultados de pesquisa verificada."
         return self.with_transition(content)
 
     def enabled_tools(self):
@@ -404,6 +502,8 @@ class WebSelection:
             local = frozenset()
         if not self.browser_task and self.is_public_task and not self.document_task and not re.search(r"\b(ram|sistema|aplicativo|terminal|comando|abra)\b", self.web.text, re.I):
             local = self.local & {"obter_informacoes_sistema"}
+        if self.need_source_discovery:
+            return {tool.name for tool in self.registry.list(self.extra) if tool.category == "web_search"}
         return local | {tool.name for tool in self.registry.list(self.extra)
                              if (tool.category == "web_discovery" or tool.category in self.groups)
                              and not (self.browser_task and tool.category == "web_search" and self.web.operational.pending)
@@ -411,13 +511,41 @@ class WebSelection:
                                       and len(self.web.text.split()) > 7 and not re.search(r"notícias|imagens|vídeos|resultados", self.web.text, re.I))}
 
     def after(self, name, result, arguments=None):
+        if name == "ler_pagina" and result.get("recuperacao") == "descobrir_fonte" and self.is_public_task and not self.browser_task:
+            self.need_source_discovery = any(tool.category == "web_search" for tool in self.registry.list(self.extra))
         if name == "abrir_site" and result.get("ok") is not False and arguments:
             try:
                 self.web.desktop_url = normalize_web_url(arguments["url"])
             except (KeyError, ToolError):
                 self.web.desktop_url = None
+        if self.browser_task and result.get("ok") is not False and self.playback and self.video_position:
+            args = arguments or {}
+            if name == "navegador" and args.get("kind") == "results":
+                self.candidate_video_ids.update(item["id"] for item in result.get("elementos", [])
+                                                if item.get("ordem") == self.video_position)
+            if result.get("etapa") == "pagina_carregada":
+                provider_ids = {row["id"] for row in self.web.previous_search_results
+                                if row["modo"] == "videos" and row["ordem"] == self.video_position}
+                self.opened_requested_video = (name == "interagir_pagina" and args.get("element") in self.candidate_video_ids
+                                               or name == "navegador" and args.get("reference") in provider_ids)
+                self.browser_evidence.discard("reproducao_verificada")
+        if self.browser_task and result.get("ok") is not False and self.result_page:
+            if name == "navegador" and result.get("pagina_atual") == self.result_page:
+                self.browser_evidence.add("pagina_de_resultados_verificada")
+            if name == "interagir_pagina" and result.get("etapa") == "pagina_carregada":
+                control = result.get("controle_acionado", "")
+                if requested_position(control, r"(?:p[áa]gina|page)") == self.result_page or control.strip() == str(self.result_page):
+                    self.browser_evidence.add("pagina_de_resultados_verificada")
+        if (self.browser_task and not self.paragraph and name == "ler_pagina" and result.get("ok") is not False
+                and (result.get("texto") or result.get("trecho"))):
+            self.browser_evidence.add("conteudo_lido")
         if result.get("ok") is not False and self.browser_task and result.get("etapa") and result["etapa"] != "pagina_parcial":
-            self.browser_evidence.update({result["etapa"], "operacao_verificada"})
+            stage = result["etapa"]
+            wrong_paragraph = stage == "conteudo_lido" and self.paragraph and not any(
+                block.get("paragrafo") == self.paragraph for block in result.get("blocos", []))
+            wrong_video = stage == "reproducao_verificada" and self.video_position and not self.opened_requested_video
+            if not (wrong_paragraph or wrong_video):
+                self.browser_evidence.update({stage, "operacao_verificada"})
             if name == "interagir_pagina" and result["etapa"] == "pagina_carregada":
                 self.browser_evidence.add("interacao_executada")
         if self.browser_task or self.document_task or self.web.operational.pending:
@@ -425,6 +553,7 @@ class WebSelection:
         if name == "pesquisar_aprofundado" and result.get("suficiente") and self.web.public_scope and not self.browser_task:
             self.finished_research = not re.search(r"\b(abra|baixe|baixar|download|salve|exporte|navegue|ram|sistema|terminal|comando|aplicativo)\b", self.web.text, re.I)
         if name in {"pesquisar_web", "pesquisar_aprofundado"} and (result.get("resultados") or result.get("fontes_extraidas")):
+            self.need_source_discovery = False
             self.groups.add("web_read")
 
     def discovery_schema(self):

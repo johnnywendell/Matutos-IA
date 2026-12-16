@@ -195,7 +195,7 @@ class BrowserService:
             raise ToolError("Orçamento de navegação esgotado.")
         return max(1, int(seconds * 1000))
 
-    def browse(self, action, *, url=None, tab=None, element=None, term=None, offset=0, kind=None, role=None, deadline=None):
+    def browse(self, action, *, url=None, tab=None, element=None, term=None, offset=0, kind=None, role=None, paragraph=None, deadline=None):
         if action == "current":
             return {"etapa": "pagina_consultada", **self.synchronize()}
         if action == "diagnostics":
@@ -224,7 +224,7 @@ class BrowserService:
                 self.current = self.context.new_page()
                 self.elements.invalidate()
             return {"abas": self.list_tabs(), "etapa": "aba_alterada"}
-        if action not in {"navigate", "back", "forward", "reload", "scroll", "inspect", "find", "tables"}:
+        if action not in {"navigate", "back", "forward", "reload", "scroll", "inspect", "find", "read", "tables"}:
             raise ToolError("Operação de navegador inválida.")
         if action == "navigate":
             url = self.validate(url)
@@ -251,6 +251,8 @@ class BrowserService:
                 if not term or not match.count():
                     return {"encontrado": False}
                 return {"encontrado": True, "trecho": match.inner_text(timeout=timeout)[:400]}
+            elif action == "read":
+                return self.read_content(page, offset, term, paragraph)
             elif action == "tables":
                 return {"linhas": page.locator("table tr").evaluate_all(
                     "rows => rows.slice(0, 6).map(row => Array.from(row.cells).slice(0, 6).map(c => c.innerText.slice(0, 85)))")}
@@ -265,7 +267,51 @@ class BrowserService:
             view["etapa"] = "pagina_carregada" if ready else "pagina_parcial"
         else:
             view["etapa"] = "pagina_rolada" if action == "scroll" else "pagina_inspecionada"
+            if kind == "media" and any(player["reproduzindo"] for player in view["midia"]):
+                view["etapa"] = "reproducao_verificada"
         return view
+
+    def read_content(self, page, offset, term, paragraph):
+        if type(offset) is not int or not 0 <= offset <= 2000 or (
+                paragraph is not None and (type(paragraph) is not int or not 1 <= paragraph <= 2000)):
+            raise ToolError("Deslocamento de leitura inválido.")
+        content = page.evaluate("""([offset, term, wanted]) => {
+            const query = term?.normalize('NFC').toLocaleLowerCase();
+            const root = ['main, [role=main]', 'article', '#content'].map(selector =>
+                [...document.querySelectorAll(selector)].find(node => node.getClientRects().length &&
+                    node.checkVisibility({visibilityProperty: true}))).find(Boolean) || document.body;
+            const blocks = [];
+            let paragraph = 0;
+            for (const node of root?.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,dt,dd') || []) {
+                if (blocks.length >= 2001) break;
+                if (node.closest('nav, aside, footer, form, [aria-hidden=true], [role=navigation]') ||
+                    !node.getClientRects().length || !node.checkVisibility({visibilityProperty: true}) ||
+                    node.parentElement.closest('li,blockquote')) continue;
+                const text = node.innerText.trim();
+                if (!text) continue;
+                const number = node.tagName === 'P' ? ++paragraph : null;
+                for (let start = 0; start < text.length && blocks.length < 2001; start += 650) {
+                    const chunk = text.slice(start, start + 650);
+                    blocks.push({tipo: node.tagName.toLowerCase(), paragrafo: number, texto: chunk,
+                        continuacao: start > 0});
+                }
+            }
+            if (!blocks.length && wanted == null) {
+                const text = root?.innerText.trim() || '';
+                for (let start = 0; start < text.length && blocks.length < 2001; start += 650) {
+                    blocks.push({tipo: 'texto', paragrafo: null, texto: text.slice(start, start + 650),
+                        continuacao: start > 0});
+                }
+            }
+            const matches = blocks.map((block, index) => ({...block, indice: index}))
+                .filter(block => block.indice >= offset && (wanted == null || block.paragrafo === wanted) && (!query || block.texto.normalize('NFC').toLocaleLowerCase().includes(query)));
+            const slice = matches.slice(0, 2);
+            return {blocos: slice, proximo: matches[2]?.indice ?? null};
+        }""", [offset, term, paragraph])
+        if not content["blocos"]:
+            return {"etapa": "conteudo_indisponivel", "encontrado": False, **content}
+        return {"etapa": "conteudo_lido", "encontrado": True, "titulo": page.title()[:160],
+                "url": page.url, **content}
 
     def inspect(self, *, offset=0, term=None, kind=None, role=None):
         if type(offset) is not int or not 0 <= offset <= 2000:
@@ -277,7 +323,22 @@ class BrowserService:
         self.pages[page].public_url = self._display_url(page.url)
         self.pages[page].title = page.title()[:160]
         return {"titulo": self.pages[page].title, "url": page.url, "texto": text, "elementos": elements,
-                "geracao": self.elements.generation, "proximo_elemento": offset + len(elements) if self.elements.more else None}
+                "geracao": self.elements.generation,
+                "proximo_elemento": elements[-1]["ordem"] if elements and self.elements.more else None,
+                **({"pagina_atual": self.current_page_number(page)} if kind == "pagination" else {}),
+                **({"midia": page.locator("video, audio").evaluate_all("""players => players.slice(0, 8).map(player => ({
+                    tipo: player.tagName.toLowerCase(), reproduzindo: !player.paused && !player.ended && player.readyState >= 3,
+                    segundos: Math.round(player.currentTime)}))""")} if kind == "media" else {})}
+
+    @staticmethod
+    def current_page_number(page):
+        current = page.locator('[aria-current=page]').filter(visible=True)
+        for node in current.all()[:8]:
+            label = node.get_attribute("aria-label", timeout=500) or node.inner_text(timeout=500)
+            match = re.fullmatch(r"\s*(?:(?:página|page)\s+)?(\d{1,4})\s*", label, re.I)
+            if match:
+                return int(match[1])
+        return None
 
     def search_control(self, identifier=None):
         page = self.page()
@@ -380,6 +441,12 @@ class BrowserService:
         if item.handle.evaluate("e => e.isContentEditable ? e.innerText : e.value") != term:
             raise ToolError("O valor do campo não foi confirmado.")
 
+    @staticmethod
+    def document_state(page):
+        return page.evaluate("""selector => [performance.timeOrigin, document.title,
+            Array.from(document.querySelectorAll(selector)).slice(0, 8).map(link => link.href || link.innerText).join('|')]""",
+                             RESULT_LINKS)
+
     def interact(self, action, element, value=None, *, deadline=None, **approved):
         from playwright.sync_api import Error, TimeoutError
 
@@ -391,7 +458,7 @@ class BrowserService:
         item = self.elements.get(page, element)
         handle = item.handle
         earlier, tabs = page.url, set(self.tabs)
-        document = page.evaluate("() => [performance.timeOrigin, document.title]") if item.data["href"] else None
+        document = self.document_state(page) if item.data["href"] else None
         timeout = self.remaining(deadline)
         try:
             if action == "fill":
@@ -409,14 +476,25 @@ class BrowserService:
             if action == "click" and item.data["href"] and canonical(item.data["href"]) != canonical(earlier):
                 target = self.current
                 try:
-                    target.wait_for_url(lambda actual: urlsplit(actual)[:3] == urlsplit(item.data["href"])[:3],
-                                        wait_until="domcontentloaded", timeout=min(2500, timeout))
-                    target.wait_for_function("old => performance.timeOrigin !== old[0] || document.title !== old[1]",
-                                             arg=document, timeout=min(2500, timeout))
+                    expected = urlsplit(item.data["href"])
+                    expected_query = parse_qs(expected.query)
+
+                    def matches(actual):
+                        parts = urlsplit(actual)
+                        actual_query = parse_qs(parts.query)
+                        return parts[:3] == expected[:3] and all(
+                            actual_query.get(key) == values for key, values in expected_query.items())
+
+                    target.wait_for_url(matches, wait_until="domcontentloaded", timeout=min(2500, self.remaining(deadline)))
+                    target.wait_for_function("""([old, selector]) => performance.timeOrigin !== old[0] ||
+                        document.title !== old[1] || Array.from(document.querySelectorAll(selector)).slice(0, 8)
+                            .map(link => link.href || link.innerText).join('|') !== old[2]""",
+                                             arg=[document, RESULT_LINKS], timeout=min(2500, self.remaining(deadline)))
                 except TimeoutError:
                     return {**self.inspect(), "etapa": "pagina_parcial"}
                 view = self.inspect()
-                return {**view, "etapa": "pagina_carregada" if view["titulo"] and view["texto"] else "pagina_parcial"}
+                return {**view, "controle_acionado": approved["controle"],
+                        "etapa": "pagina_carregada" if view["titulo"] and view["texto"] else "pagina_parcial"}
             return {**self.inspect(), "etapa": "campo_preenchido" if action == "fill" else "interacao_executada"}
         except Error as exc:
             raise ToolError("A interação falhou. O resultado pode ser desconhecido.", state="efeito_desconhecido") from exc

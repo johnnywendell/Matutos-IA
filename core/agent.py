@@ -5,6 +5,7 @@ from time import monotonic
 from threading import Lock
 from copy import deepcopy
 
+from internet.sources import SourceDiscoveryRequired
 from browser.elements import SearchControlMissing, StaleElementError
 
 from .context import Context, size
@@ -159,9 +160,11 @@ class Agent:
         for item in projected:
             if item.get("tool_calls"):
                 item["content"] = ""
+        last_browser_result = next(reversed(results), None) if self.selection and self.selection.browser_task else None
         for limit in (650, 340, 200, 115):
             for index, result in results.items():
-                projected[index]["content"] = render(result, max(1400, limit) if result.get("categoria") in {"ram", "gpu"} else limit)
+                minimum = 1400 if result.get("categoria") in {"ram", "gpu"} else 900 if index == last_browser_result else 0
+                projected[index]["content"] = render(result, max(minimum, limit))
             try:
                 return self.context.messages(projected, definitions, model.context_size, model.max_output_tokens), definitions
             except ContextError:
@@ -180,6 +183,16 @@ class Agent:
                     continue
                 try:
                     return self.context.messages(projected, subset, model.context_size, model.max_output_tokens), subset
+                except ContextError:
+                    continue
+        if definitions and self.selection and self.selection.browser_task:
+            # Inferências antigas podem sair da janela sem alterar o diário ou o histórico.
+            for start in range(1, len(projected)):
+                if not projected[start].get("tool_calls"):
+                    continue
+                try:
+                    return self.context.messages([projected[0], *projected[start:]], definitions,
+                                                 model.context_size, model.max_output_tokens), definitions
                 except ContextError:
                     continue
         # Última inferência usa os resultados rastreáveis e fecha o turno sem poder acionar ferramentas.
@@ -203,12 +216,18 @@ class Agent:
             turn.checkpoint()
         if self.selection and self.selection.browser_task:
             self.context.operational = self.selection.web.operational_snapshot()
+            if self.selection.web_continuation and self.selection.browser_requirement:
+                self.context.operational["evidencia_necessaria"] = self.selection.browser_requirement
+                self.context.operational["evidencia_obtida"] = sorted(self.selection.browser_evidence)
+                if self.selection.paragraph:
+                    self.context.operational["paragrafo_solicitado"] = self.selection.paragraph
+                if self.selection.result_page:
+                    self.context.operational["pagina_de_resultados_solicitada"] = self.selection.result_page
         elif self.selection and self.selection.document_task:
             self.context.operational = self._operational().snapshot() if results else {}
         definitions = self.registry.definitions(allowed)
-        if results and self.selection and self.selection.web.used and (
-                iteration == self.max_iterations or monotonic() >= self.selection.web.deadline
-                or self.selection.finished_research):
+        if results and self.selection and (iteration == self.max_iterations or
+                self.selection.web.used and (monotonic() >= self.selection.web.deadline or self.selection.finished_research)):
             definitions = []
         messages, definitions = self._fit(active, definitions, model, results)
         if not definitions and allowed and self.selection and monotonic() < self.selection.web.deadline and self.selection.browser_task and iteration < self.max_iterations:
@@ -276,14 +295,15 @@ class Agent:
                     if not content:
                         raise AssistenteError("O modelo retornou uma resposta vazia.")
                     if not textual and not planned and self.selection and self.selection.browser_task:
-                        verified = self.selection.verify_browser_answer(content)
-                        if (verified != content and not browser_replan and not operational.errors and definitions
+                        required = self.selection.browser_requirement
+                        if (required and required not in self.selection.browser_evidence
+                                and not browser_replan and not operational.errors and definitions
                                 and iteration + 1 < self.max_iterations):
                             browser_replan = True
                             self.context.task["recuperacoes"] += 1
                             self.selection.web.operational.evidence["pendencia"] = "Etapa de navegação sem evidência. Use as ferramentas pertinentes."
                             continue
-                        content = verified
+                        content = self.selection.verify_browser_answer(content)
                     if not planned and self.selection and self.selection.document_task:
                         for result in results.values():
                             if result.get("ok") is True and result.get("estado") == "texto_extraido" and result.get("arquivo_id"):
@@ -417,7 +437,7 @@ class Agent:
         key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
         try:
             read_browser = (self.selection and (name == "navegador" and args.get("action") in
-                            {"inspect", "find", "tabs", "tables", "current", "diagnostics"}
+                            {"inspect", "find", "read", "tabs", "tables", "current", "diagnostics"}
                             or name == "pesquisar_no_site" and args.get("action") == "locate"))
             if read_browser:
                 browser = self.selection.web.browser
@@ -441,6 +461,8 @@ class Agent:
                 if retry not in seen:
                     seen.add(retry)
                     seen.discard(key)
+            if isinstance(exc, SourceDiscoveryRequired):
+                result["recuperacao"] = "descobrir_fonte"
             if isinstance(exc, StaleElementError):
                 result["recuperacao"] = "reinspecionar"
         except (ValueError, TypeError, RecursionError):

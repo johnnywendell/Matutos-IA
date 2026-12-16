@@ -1,5 +1,11 @@
 # Changelog
 
+## Em desenvolvimento
+
+- Mantém referências de pesquisas e páginas consultadas na sessão para retomar a navegação entre mensagens.
+- Adiciona leitura de parágrafos e blocos do conteúdo principal, inspeção de paginação e verificação de reprodução de mídia.
+- Mantém as ferramentas disponíveis durante sequências longas por meio da compactação dos resultados antigos. Pesquisas públicas retomam a descoberta quando o modelo tenta ler uma URL ainda desconhecida.
+
 ## 0.8.1
 
 - Corrige a descoberta das capacidades web, o aceite de rede nativa com retomada da chamada e os estados de execução apresentados ao agente. A central e o doctor mostram o perfil, as dependências e as autorizações efetivas. [RELEASE-FIX-003](RELEASE-FIX-003.md)
